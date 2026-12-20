@@ -1,0 +1,475 @@
+// End-to-end browser test (Playwright + headless Chromium) against `vite preview`.
+// Usage: node tests/e2e.mjs [url] [screenshotDir]
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const url = process.argv[2] ?? 'http://localhost:4173/';
+const shotDir = process.argv[3] ?? '.';
+
+let failures = 0;
+const check = (name, cond, extra = '') => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
+  if (!cond) failures++;
+};
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+
+const errors = [];
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+page.on('pageerror', (e) => errors.push(String(e)));
+
+await page.addInitScript(() => {
+  // Start from a clean slate once per test run, but let reloads keep their storage
+  if (!sessionStorage.getItem('e2e-init')) {
+    localStorage.clear();
+    sessionStorage.setItem('e2e-init', '1');
+  }
+});
+await page.goto(url);
+await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+check('game boots (main menu visible)', await page.isVisible('#start'));
+check('Continue is disabled without a save', await page.isDisabled('#menu-continue'));
+await page.screenshot({ path: `${shotDir}/01-start.png` });
+
+await page.click('#menu-new');
+await page.waitForTimeout(400);
+
+// Software WebGL in headless Chromium is slow, so movement tests advance the real game step
+// deterministically at 60 Hz (keys are still pressed through real keyboard events).
+const sim = (seconds) =>
+  page.evaluate((sec) => {
+    const g = window.__GENESIS__;
+    const realTick = g.tick;
+    g.tick = () => {};
+    for (let i = 0; i < Math.round(sec * 60); i++) g.step(1 / 60);
+    g.tick = realTick;
+  }, seconds);
+const dbg = () => page.evaluate(() => window.__GENESIS__.debug());
+let s = await dbg();
+check('mode is playing after start', s.mode === 'playing');
+check('HUD shows room name', (await page.textContent('#room-name')) === 'RECEPTION ROOM');
+await page.screenshot({ path: `${shotDir}/02-spawn.png` });
+
+// Movement: W moves the player north, Shift is faster
+const z0 = s.player.z;
+await page.keyboard.down('KeyW');
+await sim(0.7);
+await page.keyboard.up('KeyW');
+s = await dbg();
+const walked = z0 - s.player.z;
+check('W moves the player forward', walked > 1.8, `${walked.toFixed(2)} m in 0.7 s`);
+
+await page.evaluate(() => window.__GENESIS__.player.teleport(0, 5.5));
+await page.keyboard.down('ShiftLeft');
+await page.keyboard.down('KeyW');
+await sim(0.7);
+await page.keyboard.up('KeyW');
+await page.keyboard.up('ShiftLeft');
+s = await dbg();
+const ran = 5.5 - s.player.z;
+check('Shift+W runs faster than walking', ran > walked * 1.3, `${ran.toFixed(2)} m`);
+await page.screenshot({ path: `${shotDir}/03-running.png` });
+
+// Collision: hold W until blocked by the desk, then keep holding
+await page.evaluate(() => window.__GENESIS__.player.teleport(0, 5.5));
+await page.keyboard.down('ShiftLeft');
+await page.keyboard.down('KeyW');
+await sim(3);
+s = await dbg();
+check('desk stops the player at run speed', s.player.z > -5.05 && s.player.z < -4.5, `z=${s.player.z.toFixed(2)}`);
+await page.keyboard.up('KeyW');
+await page.keyboard.up('ShiftLeft');
+
+// Collision: run into each outer wall
+for (const [name, key, axis, limit, sign] of [
+  ['west', 'KeyA', 'x', -10, -1],
+  ['east', 'KeyD', 'x', 10, 1],
+]) {
+  await page.evaluate(() => window.__GENESIS__.player.teleport(0, 3.5));
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down(key);
+  await sim(4);
+  s = await dbg();
+  const v = s.player[axis];
+  check(`${name} wall holds`, sign * v < Math.abs(limit) && sign * v > Math.abs(limit) - 0.6, `${axis}=${v.toFixed(2)}`);
+  await page.keyboard.up(key);
+  await page.keyboard.up('ShiftLeft');
+}
+
+// Camera never leaves the room even while pressed into a wall
+const camInside = await page.evaluate(() => {
+  const g = window.__GENESIS__;
+  g.player.teleport(9.6, 0);
+  for (let i = 0; i < 30; i++) g.step(1 / 60);
+  const c = g.camera.position;
+  return { x: c.x, y: c.y, z: c.z };
+});
+check('camera inside room while against east wall', Math.abs(camInside.x) < 10 && Math.abs(camInside.z) < 8, JSON.stringify(camInside, (k, v) => (typeof v === 'number' ? +v.toFixed(2) : v)));
+
+// Interaction: prompt appears near the terminal; E opens the holo panel; E closes it
+await page.evaluate(() => window.__GENESIS__.player.teleport(5.5, -1.0));
+await page.waitForTimeout(300);
+s = await dbg();
+check('terminal becomes the current interactable', s.interaction === 'terminal-01');
+check('E prompt visible', await page.isVisible('#prompt'));
+await page.screenshot({ path: `${shotDir}/04-prompt.png` });
+
+await page.keyboard.press('KeyE');
+await page.waitForTimeout(300);
+s = await dbg();
+check('E opens the terminal panel', s.mode === 'panel' && (await page.isVisible('#panel')));
+check('panel shows NOVA greeting', (await page.textContent('#panel-body')).includes('Welcome, Subject 07'));
+check('flag terminal.read set', s.flags['terminal.read'] === true);
+await page.screenshot({ path: `${shotDir}/05-panel.png` });
+
+// Movement frozen while the panel is open
+const before = (await dbg()).player;
+await page.keyboard.down('KeyW');
+await sim(0.4);
+await page.keyboard.up('KeyW');
+const after = (await dbg()).player;
+check('player is frozen while panel is open', Math.abs(after.z - before.z) < 0.01);
+
+await page.keyboard.press('KeyE');
+await page.waitForTimeout(200);
+s = await dbg();
+check('E closes the panel', s.mode === 'playing' && !(await page.isVisible('#panel')));
+
+// ESC from a panel closes it; ESC in play pauses; ESC again resumes
+await page.keyboard.press('KeyE');
+await page.waitForTimeout(150);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+s = await dbg();
+check('ESC closes the panel', s.mode === 'playing');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+s = await dbg();
+check('ESC pauses', s.mode === 'paused' && (await page.isVisible('#pause')));
+await page.screenshot({ path: `${shotDir}/06-pause.png` });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+s = await dbg();
+check('ESC resumes', s.mode === 'playing');
+
+// Camera look: yaw changes via the exposed controller (mouse delta path)
+const yaw0 = await page.evaluate(() => window.__GENESIS__.cameraCtl.yaw);
+await page.evaluate(() => window.__GENESIS__.cameraCtl.addLook(200, 0));
+const yaw1 = await page.evaluate(() => window.__GENESIS__.cameraCtl.yaw);
+check('mouse look rotates the camera', Math.abs(yaw1 - yaw0) > 0.3);
+
+// Second interactable: pod
+await page.evaluate(() => window.__GENESIS__.player.teleport(-5.2, 5.5));
+await page.waitForTimeout(250);
+s = await dbg();
+check('pod is interactable', s.interaction === 'pod-07');
+
+// ================= Tasks, hints, room completion, door =================
+const objCount = () => page.textContent('#obj-count');
+const teleport = async (x, z) => {
+  await page.evaluate(([px, pz]) => window.__GENESIS__.player.teleport(px, pz), [x, z]);
+  await sim(0.2);
+};
+const pressE = async () => {
+  await page.keyboard.press('KeyE');
+  await sim(0.1);
+};
+
+check('tracker shows 1/4 after the terminal', (await objCount()) === '1/4');
+check('chip task is not listed yet', !(await page.textContent('#obj-list')).includes('Find the item'));
+
+// Locked door blocks the way
+await teleport(-7, -4);
+await page.keyboard.down('KeyW');
+await sim(3);
+await page.keyboard.up('KeyW');
+s = await dbg();
+check('locked door blocks the player', s.player.z > -7.7 && s.door === 'locked', `z=${s.player.z.toFixed(2)} door=${s.door}`);
+
+// Door panel reports progress
+await teleport(-5.2, -6.6);
+s = await dbg();
+check('door panel is interactable', s.interaction === 'door-panel');
+await pressE();
+check('door panel shows live progress', (await page.textContent('#panel-body')).includes('1 of 4'));
+await pressE();
+
+// Hints: H escalates 1/3 -> 3/3 and never costs anything
+await page.keyboard.press('KeyH');
+await sim(0.1);
+check('H shows hint 1/3', (await page.isVisible('#hint-card')) && (await page.textContent('#hint-tag')).includes('1/3'));
+const hint1 = await page.textContent('#hint-text');
+await page.keyboard.press('KeyH');
+await sim(0.1);
+await page.keyboard.press('KeyH');
+await sim(0.1);
+check('hint 3/3 is stronger than hint 1/3', (await page.textContent('#hint-tag')).includes('3/3') && (await page.textContent('#hint-text')) !== hint1);
+await page.screenshot({ path: `${shotDir}/07-hint.png` });
+
+// Pod
+await teleport(-5.2, 5.5);
+await pressE();
+check('pod task completes (2/4)', (await objCount()) === '2/4' && (await page.textContent('#toasts')).includes('TASK COMPLETE'));
+await pressE();
+
+// Desk drawer: opens, reveals the hidden chip task
+await teleport(-1.8, -4.67);
+s = await dbg();
+check('drawer is interactable', s.interaction === 'desk-drawer');
+await pressE();
+check('visitor log is shown', (await page.textContent('#panel-body')).includes('SUBJECT 07'));
+check('NEW TASK toast appears when the log reveals the chip task', (await page.textContent('#toasts')).includes('NEW TASK'));
+await sim(1);
+const drawerZ = await page.evaluate(() => window.__GENESIS__.room.props.get('desk-drawer').position.z);
+check('drawer slid open', drawerZ > -4.8, `z=${drawerZ.toFixed(2)}`);
+await pressE();
+check('log reveals the hidden chip task (3/4)', (await objCount()) === '3/4' && (await page.textContent('#obj-list')).includes('Find the item'));
+
+// Terminal is now evasive (conditional NOVA dialogue)
+await teleport(5.5, -1.0);
+await pressE();
+check('NOVA is evasive after the log', (await page.textContent('#panel-body')).includes('not relevant to your evaluation'));
+await pressE();
+
+// Optional glass clue does not count towards the door
+await teleport(-4.0, -1.0);
+s = await dbg();
+check('glass is interactable', s.interaction === 'glass-etching');
+await pressE();
+await pressE();
+check('optional task leaves the count at 3/4 and the door locked', (await objCount()) === '3/4' && (await dbg()).door === 'locked');
+
+// Hidden chip under the bench: marker appears only up close
+await teleport(4, 7);
+s = await dbg();
+check('bench chip is not discoverable from afar', s.interaction === null);
+await teleport(4, 5.4);
+s = await dbg();
+check('bench chip becomes interactable up close', s.interaction === 'bench-chip');
+await page.screenshot({ path: `${shotDir}/08-bench.png` });
+await pressE();
+check('chip item is shown', (await page.textContent('#panel-body')).includes('S-06'));
+check('chip disappears from the floor', await page.evaluate(() => !window.__GENESIS__.room.props.get('chip').visible));
+
+// Closing the last panel starts the door cutscene and announces completion
+check('banner announces inspection complete', (await page.isVisible('#banner')) && (await page.textContent('#banner-title')).includes('INSPECTION COMPLETE'));
+await pressE();
+s = await dbg();
+check('inspection complete: cutscene starts, door still closed', s.objectives.done === 4 && s.mode === 'cutscene' && s.door === 'locked');
+await page.screenshot({ path: `${shotDir}/09-cutscene-start.png` });
+await sim(2.2);
+s = await dbg();
+check('door is opening during the cutscene', s.door === 'opening' || s.door === 'open');
+await page.screenshot({ path: `${shotDir}/10-door-opening.png` });
+await sim(3);
+s = await dbg();
+check('control returns and the door is open', s.mode === 'playing' && s.door === 'open' && s.flags['room.reception.inspected'] === true);
+check('follow-up task is listed', (await page.textContent('#obj-list')).includes('Proceed through the open door'));
+await page.screenshot({ path: `${shotDir}/11-door-open.png` });
+
+// Walk through the open door
+await page.evaluate(() => {
+  const g = window.__GENESIS__;
+  g.player.teleport(-7, -4);
+  g.cameraCtl.yaw = 0;
+});
+await page.keyboard.down('KeyW');
+await sim(3);
+await page.keyboard.up('KeyW');
+s = await dbg();
+check('player walks through the open door', s.player.z < -9.5, `z=${s.player.z.toFixed(2)}`);
+check('entering the corridor completes the follow-up task', s.flags['corridor.entered'] === true);
+await sim(0.5);
+await page.screenshot({ path: `${shotDir}/12-corridor.png` });
+
+// Terminal now points to the door
+await teleport(5.5, -1.0);
+await pressE();
+check('NOVA points the player to the door', (await page.textContent('#panel-body')).includes('Inspection complete'));
+await pressE();
+
+
+// ================= PHASE 2 =================
+const lives = async () => (await dbg()).lives;
+const flush = () => page.evaluate(() => window.__GENESIS__.save.flush());
+const waitMode = (m, t = 6000) => page.waitForFunction((mm) => window.__GENESIS__.mode === mm, m, { timeout: t });
+const interact = async (x, z, id) => {
+  await teleport(x, z);
+  s = await dbg();
+  check(`${id} is interactable`, s.interaction === id, s.interaction);
+  await pressE();
+};
+
+check('HUD shows 5 lives', (await page.locator('#lives i.on').count()) === 5);
+check('HUD shows 1/4 code digits (the chip was found earlier)', (await page.textContent('#code-count')) === '1/4');
+
+// --- Inventory and journal screens ---
+await page.keyboard.press('KeyJ');
+await sim(0.1);
+check('J opens the journal with the entries found so far', (await dbg()).mode === 'journal' && (await page.locator('.jr-item').count()) >= 4);
+check('journal shows the visitor log clue', (await page.locator('#jr-list').textContent()).includes('Visitor'));
+await page.screenshot({ path: `${shotDir}/13-journal.png` });
+await page.keyboard.press('Escape');
+await sim(0.1);
+check('ESC closes the journal', (await dbg()).mode === 'playing');
+await page.keyboard.press('KeyI');
+await sim(0.1);
+check('I opens the inventory with the access chip', (await dbg()).mode === 'inventory' && (await page.locator('#inv-grid').textContent()).includes('Access Chip S-06'));
+await page.screenshot({ path: `${shotDir}/14-inventory.png` });
+await page.keyboard.press('KeyI');
+await sim(0.1);
+check('I closes the inventory', (await dbg()).mode === 'playing');
+
+// --- Progress survives a refresh ---
+await page.evaluate(() => window.__GENESIS__.player.teleport(-7, -9.5));
+await sim(0.3);
+await flush();
+const saved = await dbg();
+await page.reload();
+await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+check('after refresh the main menu shows and Continue is enabled', (await page.isVisible('#start')) && !(await page.isDisabled('#menu-continue')));
+check('menu summarises the saved game', (await page.textContent('#menu-save-info')).includes('Saved game'));
+await page.click('#menu-continue');
+await page.waitForTimeout(300);
+s = await dbg();
+check('Continue restores flags, inventory and the open door', s.flags['room.reception.inspected'] && s.inventory.includes('item.chip-s06') && s.door === 'open' && s.mode === 'playing');
+check('Continue restores the position', Math.hypot(s.player.x - saved.player.x, s.player.z - saved.player.z) < 0.6, `${s.player.x.toFixed(2)},${s.player.z.toFixed(2)}`);
+check('Continue restores the journal and task tracker', s.journal.includes('jr.visitor-log') && (await objCount()) === '4/4');
+check('restored world: chip stays gone, drawer stays open', await page.evaluate(() => {
+  const r = window.__GENESIS__.room;
+  return !r.props.get('chip').visible && r.props.get('desk-drawer').position.z > -4.8;
+}));
+
+// --- Puzzle 1: pod sequence (memory). A wrong symbol costs a life. ---
+await interact(-5.2, 5.5, 'pod-07');
+check('pod panel offers the puzzle', await page.isVisible('#panel-action-btn'));
+await page.keyboard.press('KeyF');
+await sim(0.1);
+check('F opens the puzzle screen', (await dbg()).mode === 'puzzle' && (await page.isVisible('#puzzle')));
+await page.waitForFunction(() => [...document.querySelectorAll('.sym-btn')].every((b) => !b.disabled), null, { timeout: 15000 });
+await page.screenshot({ path: `${shotDir}/15-sequence.png` });
+await page.click('.sym-btn[data-sym="0"]'); // the pattern starts with symbol 1
+check('a wrong symbol costs exactly one life', (await lives()) === 4 && (await page.locator('#lives i.on').count()) === 4);
+for (const sym of [1, 3, 0, 2, 3]) await page.click(`.sym-btn[data-sym="${sym}"]`);
+await page.waitForFunction(() => window.__GENESIS__.mode === 'playing', null, { timeout: 5000 });
+s = await dbg();
+check('sequence solved: digit 4 awarded', s.digits['pz.pod-sequence'] === 4 && (await page.textContent('#code-count')) === '2/4');
+check('memory fragment added to the inventory', s.inventory.includes('item.memory-fragment-1'));
+
+// --- Puzzle 2: timeline order (deduction) ---
+await interact(5.5, -1.0, 'terminal-01');
+check('terminal now offers the verification puzzle', await page.isVisible('#panel-action-btn'));
+await page.keyboard.press('KeyF');
+await sim(0.1);
+check('order puzzle opens', (await dbg()).mode === 'puzzle' && (await page.locator('.ord-card').count()) === 4);
+for (const c of ['s02', 's04', 's05', 's06']) await page.click(`.ord-card[data-card="${c}"]`);
+await page.click('#ord-submit');
+check('a wrong order costs a life', (await lives()) === 3);
+for (const c of ['s04', 's06', 's05', 's02']) await page.click(`.ord-card[data-card="${c}"]`);
+await page.click('#ord-submit');
+await waitMode('playing');
+check('order solved: digit 1 awarded', (await dbg()).digits['pz.timeline-order'] === 1);
+
+// --- Puzzle 3: maintenance dials (environmental) ---
+await interact(9.3, -6.5, 'maintenance-panel');
+await page.keyboard.press('KeyF');
+await sim(0.1);
+await page.click('[data-turn="0:1"]');
+await page.click('[data-turn="1:1"]');
+await page.click('[data-turn="1:1"]');
+await page.screenshot({ path: `${shotDir}/16-dials.png` });
+await page.click('#dial-engage');
+await waitMode('playing');
+s = await dbg();
+check('dials solved: digit 8 awarded and the service key received', s.digits['pz.maintenance-dials'] === 8 && s.inventory.includes('item.service-key'));
+await sim(1.2);
+check('panel cover slid open', await page.evaluate(() => window.__GENESIS__.room.props.get('maint-cover').position.z > -6.2));
+check('all four digits collected (hidden chip counted)', (await page.textContent('#code-count')) === '4/4' && s.expectedCode === '4183');
+check('the full code is never shown in the HUD', !(await page.textContent('#hud')).includes('4183'));
+
+// --- Final exit: wrong code costs a life, correct code opens the exit ---
+await interact(-6.6, -12.6, 'exit-lock');
+check('chip is consumed and the lock powers on', (await dbg()).flags['exit.powered'] === true && (await page.textContent('#panel-title')).includes('READY'));
+await page.screenshot({ path: `${shotDir}/17-exit-lock.png` });
+check('the exit lock panel offers the keypad', await page.isVisible('#panel-action-btn'));
+await page.keyboard.press('KeyF');
+await sim(0.1);
+check('digits are listed, not the code', (await page.locator('.kp-slot.got').count()) === 4);
+for (const d of '1348') await page.click(`.kp-key[data-key="${d}"]`);
+await page.click('#kp-enter');
+check('a wrong final code costs a life', (await lives()) === 2);
+for (const d of '4183') await page.click(`.kp-key[data-key="${d}"]`);
+await page.screenshot({ path: `${shotDir}/18-keypad.png` });
+await page.click('#kp-enter');
+await waitMode('cutscene', 5000);
+s = await dbg();
+check('correct code unlocks the exit', s.flags['exit.unlocked'] === true && s.mode === 'cutscene');
+await sim(1.5);
+await page.screenshot({ path: `${shotDir}/19-exit-opening.png` });
+await sim(3);
+s = await dbg();
+check('level complete screen shown, exit door open', s.mode === 'complete' && s.exitDoor === 'open' && (await page.isVisible('#complete')));
+await page.screenshot({ path: `${shotDir}/20-complete.png` });
+
+// --- Refresh after completion keeps the exit open ---
+await flush();
+await page.reload();
+await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+await page.click('#menu-continue');
+await page.waitForTimeout(300);
+s = await dbg();
+check('completed game restores the open exit and the complete screen', s.exitDoor === 'open' && s.mode === 'complete');
+
+// --- New game confirms, resets progress but keeps settings ---
+await page.evaluate(() => window.__GENESIS__.applySettings({ difficulty: 'expert', volume: 0.4 }));
+await page.click('#complete-menu');
+check('Main Menu returns to the menu', (await dbg()).mode === 'menu' && (await page.isVisible('#start')));
+await page.click('#menu-new');
+check('New Game asks before replacing a save', await page.isVisible('#confirm'));
+await page.click('#confirm-no');
+check('cancel keeps the save', (await dbg()).mode === 'menu' && !(await page.isDisabled('#menu-continue')));
+await page.click('#menu-new');
+await page.click('#confirm-yes');
+await page.waitForTimeout(300);
+s = await dbg();
+check('new game resets progress', s.mode === 'playing' && s.lives === 5 && s.inventory.length === 0 && !s.flags['terminal.read'] && s.door === 'locked' && s.exitDoor === 'locked');
+check('settings survive a new game', await page.evaluate(() => JSON.parse(localStorage.getItem('genesis.settings')).difficulty === 'expert'));
+
+// --- Game over and retry ---
+await interact(-5.2, 5.5, 'pod-07');
+await page.keyboard.press('KeyF');
+await sim(0.1);
+await page.waitForFunction(() => [...document.querySelectorAll('.sym-btn')].every((b) => !b.disabled), null, { timeout: 15000 });
+for (let i = 0; i < 5; i++) {
+  await page.click('.sym-btn[data-sym="0"]');
+}
+await page.waitForTimeout(200);
+s = await dbg();
+check('losing all lives shows the game-over screen', s.mode === 'gameover' && s.lives === 0 && (await page.isVisible('#gameover')));
+await page.screenshot({ path: `${shotDir}/21-gameover.png` });
+check('game-over text is neutral (no shaming)', !/fail|poor|bad/i.test(await page.textContent('#go-detail')));
+await page.click('#retry-btn');
+await page.waitForTimeout(300);
+s = await dbg();
+check('retry restores the checkpoint with 5 lives', s.mode === 'playing' && s.lives === 5 && !s.flags['pod.inspected'] && (await page.locator('#lives i.on').count()) === 5);
+check('retry is counted', await page.evaluate(() => window.__GENESIS__.state.stats.retries === 1));
+
+// --- A corrupt save is handled gracefully ---
+await page.evaluate(() => {
+  window.__GENESIS__.save.enabled = false; // stop the unload autosave from repairing our corruption
+  localStorage.setItem('genesis.save', '{broken');
+});
+await page.reload();
+await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+check('a corrupt save disables Continue and the game still boots', (await page.isDisabled('#menu-continue')) && (await page.isVisible('#start')));
+await page.click('#menu-new');
+await page.waitForTimeout(300);
+check('New Game works after a corrupt save', (await dbg()).mode === 'playing');
+
+check('no console errors', errors.length === 0, errors.join(' | '));
+
+await browser.close();
+console.log(failures === 0 ? '\nAll browser tests passed (Phase 1 + Phase 2).' : `\n${failures} browser test(s) FAILED.`);
+process.exit(failures === 0 ? 0 : 1);

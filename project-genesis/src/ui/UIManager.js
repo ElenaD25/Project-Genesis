@@ -1,0 +1,169 @@
+import { HUD } from './HUD.js';
+import { h } from './dom.js';
+
+/**
+ * Owns every DOM overlay: main menu, pause, settings, credits, game over, ending, inspect panel, error.
+ * Emits nothing; the Game passes handlers in and calls the show*() methods.
+ */
+export class UIManager {
+  constructor(handlers) {
+    this.handlers = handlers;
+    this.hud = new HUD();
+    const $ = (id) => document.getElementById(id);
+    this.$ = $;
+    this.el = {
+      start: $('start'),
+      pause: $('pause'),
+      panel: $('panel'),
+      error: $('error'),
+      settings: $('settings'),
+      credits: $('credits'),
+      gameover: $('gameover'),
+      ending: $('ending'),
+      confirm: $('confirm'),
+      puzzle: $('puzzle'),
+      inventory: $('inventory'),
+      journal: $('journal'),
+      panelTag: $('panel-tag'),
+      panelTitle: $('panel-title'),
+      panelBody: $('panel-body'),
+      panelAction: $('panel-action'),
+    };
+    this._settingsReturn = 'start';
+
+    const on = (id, fn) => $(id).addEventListener('click', fn);
+    on('menu-new', () => handlers.onNewGame());
+    on('menu-continue', () => handlers.onContinue());
+    on('menu-settings', () => this.showSettings(true, 'start'));
+    on('menu-credits', () => this.showCredits(true));
+    on('credits-back', () => this.showCredits(false));
+    on('resume-btn', () => handlers.onResume());
+    on('pause-settings', () => this.showSettings(true, 'pause'));
+    on('pause-menu', () => handlers.onMainMenu());
+    on('set-back', () => this.showSettings(false));
+    on('retry-btn', () => handlers.onRetry());
+    on('go-menu', () => handlers.onMainMenu());
+    on('ending-menu', () => handlers.onMainMenu());
+    on('confirm-yes', () => handlers.onConfirmNew());
+    on('confirm-no', () => this.showConfirm(false));
+
+    $('set-volume').addEventListener('input', () => handlers.onSettings(this.readSettings()));
+    $('set-mute').addEventListener('change', () => handlers.onSettings(this.readSettings()));
+    $('set-diff').addEventListener('change', () => handlers.onSettings(this.readSettings()));
+  }
+
+  readSettings() {
+    return {
+      volume: Number(this.$('set-volume').value) / 100,
+      muted: this.$('set-mute').checked,
+      difficulty: this.$('set-diff').value,
+    };
+  }
+
+  setSettings(s) {
+    this.$('set-volume').value = String(Math.round(s.volume * 100));
+    this.$('set-mute').checked = s.muted;
+    this.$('set-diff').value = s.difficulty;
+  }
+
+  showStart(v) {
+    this.el.start.classList.toggle('hidden', !v);
+  }
+
+  /** `info` = null (no save) or a short summary line */
+  setContinue(info) {
+    const b = this.$('menu-continue');
+    b.disabled = !info;
+    this.$('menu-save-info').textContent = info ?? 'No saved game';
+  }
+
+  showPause(v) {
+    this.el.pause.classList.toggle('hidden', !v);
+  }
+
+  showSettings(v, from) {
+    if (v) {
+      this._settingsReturn = from ?? this._settingsReturn;
+      this.el.start.classList.add('hidden');
+      this.el.pause.classList.add('hidden');
+      this.el.settings.classList.remove('hidden');
+    } else {
+      this.el.settings.classList.add('hidden');
+      (this._settingsReturn === 'pause' ? this.el.pause : this.el.start).classList.remove('hidden');
+    }
+  }
+
+  showCredits(v) {
+    this.el.credits.classList.toggle('hidden', !v);
+    if (v) this.el.start.classList.add('hidden');
+    else this.el.start.classList.remove('hidden');
+  }
+
+  showConfirm(v) {
+    this.el.confirm.classList.toggle('hidden', !v);
+  }
+
+  showGameOver(v, info = {}) {
+    if (v) this.$('go-detail').textContent = info.detail ?? '';
+    this.el.gameover.classList.toggle('hidden', !v);
+  }
+
+  /** The final screen. Lines fade in one after another (CSS delay); `stats` is a list of [label, value]. */
+  showEnding(v, ending = null, stats = []) {
+    if (v && ending) {
+      this.$('ending-tag').textContent = `ENDING ${ending.id}`;
+      this.$('ending-title').textContent = ending.title;
+      this.$('ending-lines').replaceChildren(
+        ...ending.lines.map((text, i) => {
+          const p = h('p', { class: text.startsWith('NOVA:') ? 'nova' : '' }, text);
+          p.style.animationDelay = `${0.6 + i * 1.6}s`;
+          return p;
+        }),
+      );
+      const t = this.$('ending-teaser');
+      t.textContent = ending.teaser;
+      t.style.setProperty('--teaser-delay', `${0.6 + ending.lines.length * 1.6}s`);
+      this.$('ending-stats').replaceChildren(...stats.map(([k, val]) => h('div', {}, h('span', {}, k), h('b', {}, String(val)))));
+    }
+    this.el.ending.classList.toggle('hidden', !v);
+  }
+
+  /** `action` = { label } shows "Press F - label" under the panel. */
+  showPanel({ tag, title, lines, action, choices = null, novaLines = false }) {
+    this.el.panelTag.textContent = tag ?? '';
+    this.el.panelTitle.textContent = title ?? '';
+    this.el.panelBody.replaceChildren(
+      ...lines.map((text) => {
+        const p = document.createElement('p');
+        p.textContent = text;
+        if (novaLines) p.className = 'nova-line';
+        return p;
+      }),
+    );
+    const box = this.$('panel-choices');
+    box.classList.toggle('hidden', !choices?.length);
+    box.replaceChildren(
+      ...(choices ?? []).map((c, i) =>
+        h('button', { 'data-choice': i, onclick: () => this.handlers.onChoice?.(c.index) }, h('span', { class: 'key' }, String(i + 1)), c.text),
+      ),
+    );
+    this.el.panelAction.classList.toggle('hidden', !action);
+    this.el.panelAction.replaceChildren();
+    if (action) {
+      this.el.panelAction.append(
+        h('span', { class: 'key' }, 'F'),
+        h('button', { class: 'btn small-btn', id: 'panel-action-btn', onclick: () => this.handlers.onPanelAction?.() }, action.label),
+      );
+    }
+    this.el.panel.classList.remove('hidden');
+  }
+
+  hidePanel() {
+    this.el.panel.classList.add('hidden');
+  }
+
+  showError(message) {
+    document.getElementById('error-msg').textContent = message;
+    this.el.error.classList.remove('hidden');
+  }
+}

@@ -1,0 +1,354 @@
+// Headless logic tests for Phase 3 (THE ARRIVAL): four-room data integrity, switch puzzle, room progress,
+// dialogue, ending rules, and a full scripted playthrough of both endings through the real managers.
+import { EventBus } from '../src/core/EventBus.js';
+import { GameState } from '../src/core/GameState.js';
+import { SaveManager, MemoryStorage, sanitizeProgress, SAVE_KEY } from '../src/core/SaveManager.js';
+import { LivesManager } from '../src/progression/LivesManager.js';
+import { CodeCollectionManager } from '../src/progression/CodeCollectionManager.js';
+import { ObjectiveManager } from '../src/progression/ObjectiveManager.js';
+import { RoomProgress } from '../src/progression/RoomProgress.js';
+import { InventoryManager } from '../src/inventory/InventoryManager.js';
+import { JournalManager } from '../src/investigation/JournalManager.js';
+import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
+import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
+import { DialogueManager } from '../src/narrative/DialogueManager.js';
+import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
+import { evaluate } from '../src/narrative/Conditions.js';
+import { ExitController } from '../src/world/ExitController.js';
+import { resolveContent } from '../src/world/InteractionContent.js';
+import { buildColliders, corridorBounds } from '../src/world/RoomLogic.js';
+import { knownIds } from '../src/core/Game.js';
+import { PUZZLES } from '../src/data/puzzles.js';
+import { ITEMS } from '../src/data/items.js';
+import { JOURNAL } from '../src/data/journal.js';
+import { LEVEL } from '../src/data/level.js';
+import { ROOMS } from '../src/data/rooms.js';
+import { OBJECTIVE_SETS } from '../src/data/objectives.js';
+import { DIALOGUES } from '../src/data/dialogue.js';
+import { ENDINGS, ENDING_RULES } from '../src/data/endings.js';
+
+let failures = 0;
+const check = (name, cond, extra = '') => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
+  if (!cond) failures++;
+};
+
+const roomIds = Object.keys(ROOMS);
+const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => ({ ...i, room: r.id })));
+
+// ---------------------------------------------------------------- 1. data integrity
+{
+  check('four rooms in level order', roomIds.join() === LEVEL.rooms.join() && roomIds.length === 4);
+  check('each room leads to the next, the last leads nowhere', LEVEL.rooms.every((id, i) => ROOMS[id].next === (LEVEL.rooms[i + 1] ?? null)));
+  check('every room has an objective set with an inspection group where expected',
+    roomIds.every((id) => OBJECTIVE_SETS[id]?.id === id) && ['reception', 'testing', 'observation'].every((id) => OBJECTIVE_SETS[id].groups[0].completeFlag === `room.${id}.inspected`));
+  for (const id of roomIds) {
+    const r = ROOMS[id];
+    const props = r.props.map((p) => p.id);
+    check(`${id}: prop ids unique`, new Set(props).size === props.length);
+    check(`${id}: interactable ids unique`, new Set(r.interactables.map((i) => i.id)).size === r.interactables.length);
+    check(`${id}: spawn and every interactable are inside the room`,
+      Math.abs(r.spawn.x) < r.size.w / 2 && Math.abs(r.spawn.z) < r.size.d / 2 &&
+      r.interactables.every((i) => Math.abs(i.pos[0]) < r.size.w / 2 && Math.abs(i.pos[1]) < r.size.d / 2));
+    check(`${id}: highlight, door panel, flag-colour and status props exist`,
+      r.interactables.every((i) => (i.highlight ?? []).every((p) => props.includes(p))) &&
+      props.includes(r.door.panelProp) && (r.flagColors ?? []).every((f) => props.includes(f.prop)) && props.includes(r.corridor.status));
+    const effectProps = [
+      ...r.interactables.flatMap((i) => [...(i.effects ?? []), ...(i.variants ?? []).flatMap((v) => v.effects ?? [])]),
+      ...Object.values(PUZZLES).filter((p) => p.room === id).flatMap((p) => p.effects ?? []),
+    ].filter((e) => e.id && e.type !== 'giveItem');
+    check(`${id}: every world-effect target prop exists`, effectProps.every((e) => props.includes(e.id)), effectProps.filter((e) => !props.includes(e.id)).map((e) => e.id).join());
+    const cb = corridorBounds(r);
+    const cols = buildColliders(r);
+    check(`${id}: corridor, exit door and vestibule colliders exist`, !!cb && ['door', 'exit-door', 'exit-back'].every((c) => cols.some((x) => x.id === c)));
+    const solidAt = (x, z) => cols.some((c) => !['floor', 'ceiling'].includes(c.id) && c.enabled && x > c.box.min.x && x < c.box.max.x && z > c.box.min.z && z < c.box.max.z && c.box.min.y < 0.5 && c.box.max.y > 0.5);
+    const reachable = (i) => {
+      const rad = (i.radius ?? 2) * 0.75;
+      for (let k = 0; k < 24; k++) {
+        const x = i.pos[0] + Math.cos((k / 24) * Math.PI * 2) * rad;
+        const z = i.pos[1] + Math.sin((k / 24) * Math.PI * 2) * rad;
+        if (Math.abs(x) < r.size.w / 2 - 0.4 && Math.abs(z) < r.size.d / 2 - 0.4 && !solidAt(x, z)) return true;
+      }
+      return false;
+    };
+    check(`${id}: every interactable can be reached from a free spot inside its range`, r.interactables.every(reachable), r.interactables.filter((i) => !reachable(i)).map((i) => i.id).join());
+  }
+  check('lock pips/status live in the exit chamber', ROOMS.exit.lock.pips.length === 5 && ROOMS.exit.lock.pips.every((p) => ROOMS.exit.props.some((x) => x.id === p)));
+
+  check('every puzzle belongs to a room and its trigger is in that room',
+    Object.values(PUZZLES).every((p) => ROOMS[p.room] && (!p.trigger || ROOMS[p.room].interactables.some((i) => i.id === p.trigger && i.puzzle === p.id))));
+  check('every interactable puzzle reference points back to a puzzle in the same room',
+    allInter.filter((i) => i.puzzle).every((i) => PUZZLES[i.puzzle]?.room === i.room));
+  check('every dialogue reference exists', allInter.filter((i) => i.dialogue).every((i) => DIALOGUES[i.dialogue]));
+  check('all items referenced exist', allInter.every((i) => !i.uses || ITEMS[i.uses.item]) && Object.values(PUZZLES).every((p) => !p.reward?.item || ITEMS[p.reward.item]));
+  check('all journal entries referenced exist', Object.values(DIALOGUES).every((d) => !d.journal || JOURNAL[d.journal]));
+  const digits = LEVEL.codeOrder.map((id) => PUZZLES[id].reward.digit);
+  check('code is 5 distinct digits: 46813', digits.join('') === '46813' && new Set(digits).size === 5);
+  check('exit keypad length matches the code', PUZZLES[LEVEL.exitPuzzle].config.length === 5);
+  check('every mandatory puzzle with a hint list has 3 progressive hints', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === 3));
+  check('every required objective has 3 hints',
+    Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives).filter((o) => o.required).every((o) => o.hints?.length === 3));
+
+  // Every objective flag must be settable by something in the game.
+  const settable = new Set();
+  for (const i of allInter) {
+    if (i.setsFlag) settable.add(i.setsFlag);
+    if (i.uses) settable.add(i.uses.flag);
+    for (const v of i.variants ?? []) if (v.setsFlag) settable.add(v.setsFlag);
+  }
+  for (const id of Object.keys(PUZZLES)) settable.add(`puzzle.${id}.done`);
+  for (const d of Object.values(DIALOGUES)) {
+    if (d.doneFlag) settable.add(d.doneFlag);
+    for (const n of Object.values(d.nodes)) for (const c of n.choices ?? []) if (c.sets) settable.add(c.sets);
+  }
+  for (const r of roomIds) {
+    settable.add(`corridor.${r}.entered`);
+    settable.add(`room.${r}.exited`);
+    settable.add(`room.${r}.solved`);
+    for (const g of OBJECTIVE_SETS[r].groups) if (g.completeFlag) settable.add(g.completeFlag);
+  }
+  settable.add('exit.unlocked');
+  settable.add(LEVEL.solvedFlag);
+  const objFlags = Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives.map((o) => o.flag));
+  const missing = objFlags.filter((f) => !settable.has(f));
+  check('every objective flag can be set by gameplay', missing.length === 0, missing.join());
+  const reqs = [
+    ...Object.values(PUZZLES).flatMap((p) => p.requires?.flags ?? []),
+    ...allInter.flatMap((i) => [...(i.variants ?? []).flatMap((v) => [...(v.requires ?? []), ...(v.excludes ?? [])])]),
+    ...Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives.flatMap((o) => (o.revealedBy ? [].concat(o.revealedBy) : []))),
+  ];
+  const missingReq = [...new Set(reqs.filter((f) => !settable.has(f)))];
+  check('every flag used as a requirement can be set by gameplay', missingReq.length === 0, missingReq.join());
+  const dlgReq = Object.values(DIALOGUES).flatMap((d) => [...d.entry, ...Object.values(d.nodes).flatMap((n) => n.choices ?? [])]).flatMap((x) => x.when?.requires ?? []);
+  check('dialogue conditions only use settable flags', dlgReq.every((f) => settable.has(f)));
+  check('dialogue nodes all resolve', Object.values(DIALOGUES).every((d) =>
+    d.entry.every((e) => d.nodes[e.node]) && Object.values(d.nodes).every((n) => (n.choices ?? []).every((c) => d.nodes[c.next]))));
+  check('both endings carry the required text and a chapter-2 teaser',
+    ENDINGS.A.lines.includes('Congratulations, Subject 07. Your performance exceeded expectations.') &&
+    ENDINGS.B.lines.includes('NOVA: Subject 07... you were not supposed to remember.') && ENDINGS.A.teaser.includes('CHAPTER 2') && ENDINGS.B.teaser.includes('CHAPTER 2'));
+  const novaText = JSON.stringify(DIALOGUES);
+  check('required NOVA lines exist in dialogue data',
+    novaText.includes('That file is not relevant to your evaluation. I recommend focusing on the task ahead.') &&
+    novaText.includes('You seem to be asking questions that were not part of your original assessment.'));
+  check('no "you are doing poorly" messages anywhere',
+    !/doing (badly|poorly)|failing|performance is (low|poor)/i.test(JSON.stringify([DIALOGUES, OBJECTIVE_SETS, PUZZLES, ENDINGS])));
+  const opt = Object.values(JOURNAL).filter((e) => e.optional).length;
+  check('enough optional evidence exists to reach Ending B', opt >= 6, `${opt} optional entries`);
+  check('known ids (save sanitiser) include rooms and variant effects', knownIds().rooms.size === 4 && knownIds().effects.has('archive-cabinet#v'));
+}
+
+// ---------------------------------------------------------------- helpers: a world with real managers
+function world(storage = new MemoryStorage()) {
+  const bus = new EventBus();
+  const state = new GameState(bus);
+  const lives = new LivesManager({ bus, state });
+  const codes = new CodeCollectionManager({ bus, state, puzzles: PUZZLES, level: LEVEL });
+  const inventory = new InventoryManager({ bus, state, items: ITEMS });
+  const journal = new JournalManager({ bus, state, entries: JOURNAL });
+  const puzzles = new PuzzleManager({ bus, state, defs: PUZZLES, registry: PuzzleRegistry.withDefaults(), ctx: { codes } });
+  const progress = new RoomProgress({ bus, state, puzzles: PUZZLES, rooms: ROOMS });
+  const dialog = new DialogueManager({ bus, state, dialogues: DIALOGUES, journal });
+  const objectives = new ObjectiveManager({ bus, state, set: OBJECTIVE_SETS.reception });
+  const exit = new ExitController({ bus, state, codes, level: LEVEL, lock: ROOMS.exit.lock });
+  const save = new SaveManager({ bus, state, known: knownIds(), storage, debounceMs: 0 });
+  const events = [];
+  for (const e of ['room:solved', 'room:inspected', 'dialogue:choice', 'dialogue:ended', 'objective:completed']) bus.on(e, (p) => events.push([e, p]));
+  return { bus, state, lives, codes, inventory, journal, puzzles, progress, dialog, objectives, exit, save, storage, events };
+}
+const n = (w, name) => w.events.filter(([e]) => e === name).length;
+const SW = PUZZLES['pz.switch-grid'].config.solution;
+const SOL = {
+  'pz.pod-sequence': PUZZLES['pz.pod-sequence'].config.sequence,
+  'pz.switch-grid': SW,
+  'pz.maintenance-dials': PUZZLES['pz.maintenance-dials'].config.solution,
+  'pz.timeline-order': PUZZLES['pz.timeline-order'].config.solution,
+};
+
+// ---------------------------------------------------------------- 2. switch puzzle
+{
+  const w = world();
+  w.state.setFlag('lamps.seen');
+  check('switch panel is locked until the lamp rack has been seen and the panel inspected', w.puzzles.submit('pz.switch-grid', SW).status === 'locked' && w.state.lives === 5);
+  w.state.setFlag('switch.inspected');
+  check('an incomplete or malformed answer is free', ['x', [1, 0], [1, 0, 1, 1, 2], null].every((a) => w.puzzles.submit('pz.switch-grid', a).status === 'partial') && w.state.lives === 5);
+  check('a wrong configuration costs exactly one life', w.puzzles.submit('pz.switch-grid', [0, 0, 0, 0, 0]).status === 'wrong' && w.state.lives === 4);
+  check('the right configuration is accepted and awards 6', w.puzzles.submit('pz.switch-grid', SW).status === 'correct' && w.state.digits['pz.switch-grid'] === 6);
+}
+
+// ---------------------------------------------------------------- 3. room progress
+{
+  const w = world();
+  ['pod.inspected', 'terminal.read', 'desk.log.read', 'lamps.seen', 'switch.inspected', 'maint.inspected', 'records.read'].forEach((f) => w.state.setFlag(f));
+  w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
+  check('reception is not solved with one of two puzzles', !w.state.getFlag('room.reception.solved') && w.progress.progress('reception').done === 1);
+  w.state.setFlag('chip.found');
+  check('reception is solved when both mandatory puzzles are done', w.state.getFlag('room.reception.solved') && n(w, 'room:solved') === 1);
+  w.puzzles.submit('pz.switch-grid', SOL['pz.switch-grid']);
+  check('testing needs both puzzles', !w.state.getFlag('room.testing.solved'));
+  w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
+  check('testing is solved after switches and dials', w.state.getFlag('room.testing.solved'));
+  check('the dials hand over the service key', w.state.inventory.includes('item.service-key'));
+  w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
+  check('observation is solved by the timeline puzzle', w.state.getFlag('room.observation.solved') && n(w, 'room:solved') === 3);
+  check('all five digits then complete the code, but the exit room is never "solved" by RoomProgress', w.state.getFlag(LEVEL.solvedFlag) && !w.state.getFlag('room.exit.solved'));
+  check('room:solved fires once per room', (w.progress.check('reception'), n(w, 'room:solved') === 3));
+}
+
+// ---------------------------------------------------------------- 4. interaction variants carry journal/effects
+{
+  const cab = ROOMS.observation.interactables.find((i) => i.id === 'archive-cabinet');
+  const locked = resolveContent(cab, () => false);
+  const open = resolveContent(cab, (f) => f === 'archive.unlocked');
+  check('the archive cabinet is locked until the Service Key is used', locked.extras.journal === undefined && /RESTRICTED/.test(locked.tag));
+  check('the unlocked cabinet gives the restricted memo, a flag and a world effect',
+    open.extras.journal === 'jr.restricted-memo' && open.extras.setsFlag === 'archive.opened' && open.extras.effects.length === 1);
+}
+
+// ---------------------------------------------------------------- 5. dialogue
+{
+  const w = world();
+  let v = w.dialog.begin('dlg.testing-brief');
+  check('a conversation opens with NOVA lines and choices', v.lines.length >= 1 && v.choices.length === 2 && !v.ended);
+  check('opening a briefing adds its journal entry', w.state.journal.includes('jr.test-brief'));
+  v = w.dialog.choose(1);
+  check('a challenging answer is recorded', w.state.narrative.choices['testing.brief'] === 'challenge' && n(w, 'dialogue:choice') === 1);
+  check('the conversation ends and raises its flag', v.ended && v.choices.length === 0 && w.state.getFlag('dlg.testing-brief.done'));
+  v = w.dialog.begin('dlg.testing-brief');
+  check('a finished briefing only repeats the task reminder', v.ended && v.lines.length === 1);
+  const w2 = world();
+  w2.dialog.begin('dlg.testing-brief');
+  w2.dialog.choose(0);
+  check('a compliant answer is recorded and is not a challenge', w2.state.narrative.choices['testing.brief'] === 'comply' && evidenceScore(w2.state.narrative).challenges === 0);
+  const w3 = world();
+  w3.dialog.begin('dlg.testing-brief');
+  w3.dialog.choose(0);
+  w3.state.narrative.choices['testing.brief'] = 'comply';
+  w3.dialog.close();
+  w3.state.flags['dlg.testing-brief.done'] = false;
+  w3.dialog.begin('dlg.testing-brief');
+  w3.dialog.choose(1);
+  check('the first answer to a question stands (cannot be farmed by re-asking)', w3.state.narrative.choices['testing.brief'] === 'comply');
+  check('choosing with no conversation open does nothing', world().dialog.choose(0) === null);
+
+  // NOVA's personality evolves with what the player found
+  const early = world();
+  const lines = (w_, id) => {
+    const view = w_.dialog.begin(id);
+    return view.lines.join(' | ');
+  };
+  const t0 = lines(early, 'dlg.observation-intercom');
+  const mid = world();
+  for (const j of ['jr.glass-etching', 'jr.fragment-1']) mid.journal.add(j);
+  const t1 = lines(mid, 'dlg.observation-intercom');
+  const late = world();
+  for (const j of ['jr.glass-etching', 'jr.fragment-1', 'jr.s05-notebook', 'jr.tally', 'jr.s04-file']) late.journal.add(j);
+  const t2 = lines(late, 'dlg.observation-intercom');
+  const deep = world();
+  for (const j of ['jr.glass-etching', 'jr.fragment-1', 'jr.s05-notebook', 'jr.tally', 'jr.restricted-memo']) deep.journal.add(j);
+  const t3 = lines(deep, 'dlg.observation-intercom');
+  check('NOVA is plain and helpful when the player has found nothing', !/not relevant|questions that were not part/.test(t0));
+  check('NOVA deflects once the player has found some evidence', /That file is not relevant to your evaluation\. I recommend focusing on the task ahead\./.test(t1));
+  check('NOVA notices the questions with more evidence', /You seem to be asking questions that were not part of your original assessment\./.test(t2));
+  check('NOVA reacts to restricted files', /beyond your clearance/.test(t3));
+  check('dialogue lines differ at each stage', new Set([t0, t1, t2, t3]).size === 4);
+  check('evaluate() treats absent conditions as true and applies counts',
+    evaluate(undefined, { getFlag: () => false, narrative: { evidence: [], restricted: [], choices: {} } }) &&
+    !evaluate({ minEvidence: 1 }, { getFlag: () => false, narrative: { evidence: [], restricted: [], choices: {} } }));
+}
+
+// ---------------------------------------------------------------- 6. ending rule
+{
+  const N = (evidence, restricted, challenge) => ({
+    evidence: Array.from({ length: evidence }, (_, i) => `e${i}`),
+    restricted: Array.from({ length: restricted }, (_, i) => `r${i}`),
+    choices: challenge ? { a: 'challenge' } : { a: 'comply' },
+  });
+  check('nothing found, compliant: Ending A', resolveEnding(N(0, 0, false)) === 'A');
+  check('a little evidence and a challenge is still Ending A', resolveEnding(N(2, 0, true)) === 'A');
+  check('lots of evidence but never challenging NOVA is Ending A', resolveEnding(N(8, 1, false)) === 'A');
+  check('enough evidence and one challenge is Ending B', resolveEnding(N(5, 0, true)) === 'B');
+  check('restricted files count double (3 evidence incl. 1 restricted + challenge = 4)', evidenceScore(N(3, 1, true)).score === 4 && resolveEnding(N(3, 1, true)) === 'A');
+  check('restricted file tips the balance (4 evidence incl. 1 restricted = 5)', resolveEnding(N(4, 1, true)) === 'B');
+  check('the ending is deterministic (same state, same ending, 50 times)', Array.from({ length: 50 }, () => resolveEnding(N(5, 0, true))).every((e) => e === 'B'));
+  check('rule thresholds are the documented ones', ENDING_RULES.minEvidenceScore === 5 && ENDING_RULES.minChallenges === 1 && ENDING_RULES.restrictedWeight === 2);
+}
+
+// ---------------------------------------------------------------- 7. full scripted playthrough through real managers
+function playthrough({ truthSeeker }) {
+  const w = world();
+  const { state: s } = w;
+  const touch = (id, flag, journal) => (flag && s.setFlag(flag), journal && w.journal.add(journal));
+  // Reception
+  touch('terminal', 'terminal.read', 'jr.nova-welcome');
+  touch('pod', 'pod.inspected', 'jr.pod-label');
+  touch('desk', 'desk.log.read', 'jr.visitor-log');
+  s.setFlag('chip.found'); w.journal.add('jr.chip');
+  w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
+  if (truthSeeker) { s.setFlag('glass.examined'); w.journal.add('jr.glass-etching'); }
+  // Testing
+  w.dialog.begin('dlg.testing-brief'); w.dialog.choose(truthSeeker ? 1 : 0);
+  touch('lamps', 'lamps.seen', 'jr.lamp-rack');
+  touch('switch', 'switch.inspected', 'jr.switch-panel');
+  touch('maint', 'maint.inspected', 'jr.maintenance-panel');
+  w.puzzles.submit('pz.switch-grid', SW);
+  w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
+  if (truthSeeker) { w.journal.add('jr.s05-notebook'); w.journal.add('jr.tally'); }
+  // Observation
+  touch('records', 'records.read', 'jr.records-console');
+  w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
+  touch('cells', 'cells.seen', 'jr.cells');
+  touch('order clue', 'rec.processing.heard', 'jr.rec-processing');
+  if (truthSeeker) {
+    w.journal.add('jr.s04-file'); w.journal.add('jr.s06-file');
+    // archive cabinet: needs the service key, which only the dials give
+    s.setFlag('archive.unlocked'); s.setFlag('archive.opened'); w.journal.add('jr.restricted-memo');
+    w.journal.add('jr.rec-s03');
+  }
+  // Exit
+  s.setFlag('exit.powered');
+  w.dialog.begin('dlg.exit-final'); w.dialog.choose(truthSeeker ? 1 : 0);
+  const wrong = w.puzzles.submit('pz.exit-lock', '13864');
+  const livesAfterWrong = s.lives;
+  const right = w.puzzles.submit('pz.exit-lock', '46813');
+  return { w, wrong, right, livesAfterWrong, ending: resolveEnding(s.narrative) };
+}
+{
+  const a = playthrough({ truthSeeker: false });
+  check('compliant playthrough: every mandatory puzzle solved', Object.values(PUZZLES).filter((p) => p.mandatory !== false).every((p) => a.w.puzzles.isCompleted(p.id)));
+  check('compliant playthrough: all four room flags and the final code work', a.w.state.getFlag('room.reception.solved') && a.w.state.getFlag('room.testing.solved') && a.w.state.getFlag('room.observation.solved') && a.right.status === 'correct' && a.w.state.getFlag('exit.unlocked'));
+  check('a wrong final code costs one life and the right one is then accepted', a.wrong.status === 'wrong' && a.livesAfterWrong === 4);
+  check('the code the game expects is derived from the collected digits in the clue order', a.w.codes.expectedCode() === '46813');
+  check('compliant playthrough ends with Ending A', a.ending === 'A', JSON.stringify(evidenceScore(a.w.state.narrative)));
+  const b = playthrough({ truthSeeker: true });
+  check('truth-seeking playthrough ends with Ending B', b.ending === 'B', JSON.stringify(evidenceScore(b.w.state.narrative)));
+  check('truth-seeking playthrough solves the same mandatory puzzles', b.right.status === 'correct');
+  check('Ending B used real evidence, a restricted file and a challenge',
+    b.w.state.narrative.restricted.length === 1 && b.w.state.narrative.evidence.length >= 6 && Object.values(b.w.state.narrative.choices).includes('challenge'));
+
+  // The ending and the choices survive a save/load
+  b.w.state.ending = b.ending;
+  b.w.save.flush();
+  const r = world(b.w.storage);
+  const res = r.save.load();
+  r.state.hydrate(res.progress);
+  check('ending, choices, evidence and room flags persist in the save', r.state.ending === 'B' && r.state.narrative.choices['final'] === 'challenge' && r.state.narrative.restricted.length === 1 && r.state.getFlag('room.testing.solved'));
+  check('a reloaded narrative still resolves to the same ending', resolveEnding(r.state.narrative) === 'B');
+  check('an invalid ending in a modified save is dropped', sanitizeProgress({ room: 'exit', ending: 'Z' }, knownIds()).ending === null && sanitizeProgress({ room: 'exit', ending: 'A' }, knownIds()).ending === 'A');
+  check('a save in a later room loads in that room', sanitizeProgress({ room: 'observation' }, knownIds()).room === 'observation');
+}
+
+// ---------------------------------------------------------------- 8. objectives switch per room
+{
+  const w = world();
+  w.objectives.setSet(OBJECTIVE_SETS.testing);
+  check('objective set switches rooms', w.objectives.snapshot().groups[0].total === OBJECTIVE_SETS.testing.objectives.filter((o) => o.group === 'inspection' && o.required).length);
+  w.state.setFlag('lamps.seen');
+  check('testing tasks complete from their flags', w.objectives.completed.has('obj.lamps') || [...w.objectives.completed].length >= 1);
+  const rec = [];
+  w.bus.on('room:inspected', (p) => rec.push(p));
+  for (const o of OBJECTIVE_SETS.testing.objectives.filter((o) => o.group === 'inspection' && o.required)) w.state.setFlag(o.flag);
+  check('finishing the inspection group raises room:inspected for that room', rec.length === 1 && rec[0].room === 'testing' && w.state.getFlag('room.testing.inspected'));
+}
+
+console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');
+process.exit(failures ? 1 : 0);

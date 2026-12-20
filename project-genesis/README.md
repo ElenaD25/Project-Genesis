@@ -1,0 +1,123 @@
+# PROJECT GENESIS
+
+3D psychological escape room (Three.js + Vite). **Status: Phase 1 - Core Prototype.**
+
+## Run
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # production build in dist/
+npm run preview    # serve dist/ on http://localhost:4173
+```
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D | Move (camera-relative) |
+| Mouse | Look (click the game to capture the mouse) |
+| Shift | Run |
+| E | Interact / close panel |
+| H | Hint for the current task (press again for stronger hints) |
+| M | Mute / unmute sound |
+| Esc | Close panel / pause / resume |
+
+## Tests
+
+```bash
+npm test                                   # headless logic tests (movement, collision, camera, interaction)
+
+# Browser tests (needs Playwright + Chromium installed):
+npm run build && npx vite preview --port 4173 &
+node tests/e2e.mjs http://localhost:4173/ ./screenshots   # Phase 3 playthrough
+```
+
+## Gameplay in Phase 1
+
+- **Tracker (top right):** 4 required inspection tasks + 1 optional clue. One task (the access chip) stays hidden until the visitor log reveals it.
+- **Hints:** `H` gives hint 1/3, 2/3, 3/3 for the current task. If you make no progress for a while NOVA offers a gentle suggestion (stages 1-2 only). Hints never cost anything.
+- **Inspection complete:** banner + NOVA message + chime, then a short cutscene shows Door 01 sliding open. A corridor behind it is the placeholder for the Testing Room.
+
+## Structure
+
+```
+src/
+  main.js                     entry, error fallback
+  core/    Game, GameState, EventBus, Input
+  progression/ ObjectiveManager, HintManager
+  audio/   Sfx (synthesized effects)
+  player/  PlayerController, CameraController, CharacterModel
+  world/   RoomManager (render), RoomLogic (colliders, DOM-free), InteractionSystem, InteractionContent, DoorController, EnvironmentManager
+  ui/      UIManager, HUD
+  data/    rooms.js (layout, props, interactables), objectives.js (tasks + hints)
+  styles/  main.css
+tests/     sim.mjs (Node logic tests), e2e.mjs (browser tests)
+```
+
+## Design notes / assumptions
+
+- Kinematic controller (circle vs AABB, sub-stepped), no physics engine.
+- Over-the-shoulder camera: right-shoulder offset, ray-cast against camera-blocking colliders (walls, tall props).
+  Low props (bench, glass) block the player but not the camera.
+- Rooms and interactables are defined in `src/data/rooms.js`; add content there without touching game logic.
+- Systems communicate through `EventBus` (`interaction:available`, `interaction:activated`, `state:flag`).
+- Avatar is procedural; `CharacterModel` takes colour options so Phase 2 customization can reuse it.
+- Not yet implemented (later phases): inventory, journal, puzzles, lives, hints, saves, audio, dialogue system, other rooms.
+
+
+## Phase 2 - Gameplay systems
+
+Implemented and tested (`npm test`: 60 Phase 1 + Phase 2 logic checks; `node tests/e2e.mjs`: 100 browser checks):
+
+- Puzzle framework (`src/puzzles`): data-driven, five types (sequence, order, dial, keypad, discovery). Add a type by writing a class + a renderer in `ui/PuzzleUI.js`.
+- Lives (5): only a wrong mandatory puzzle answer or a wrong final code costs one. Hints, exploring, reading never do. Zero lives -> game over -> retry from the level-start checkpoint.
+- Digits + code: each mandatory puzzle awards one digit; the UI lists them by source, never in code order and never the full code. Code order = `LEVEL.codeOrder` (answer for this level: 4183).
+- Inventory (I) and journal (J, unread badges, optional/restricted entries feed the narrative state for Phase 3 endings).
+- Hint system: 3 progressive free hints per puzzle (H), NOVA offers stage 1 if the player is stuck.
+- Adaptive difficulty (guided/standard/expert), silent; Settings > Guidance can pin it.
+- Exit controller: chip powers the lock, pips show collected digits, correct code opens the exit door -> level-complete screen.
+- Save system (LocalStorage, versioned, validated, corrupt saves set aside), autosave, Continue after refresh, separate settings record.
+- Menus: Main menu (Continue/New Game/Settings/Credits), pause, game over, level complete.
+
+Controls: WASD, Shift, E interact/close, F begin puzzle from a panel, I inventory, J journal, H hint, M mute, ESC pause.
+
+Known limitations / assumptions:
+- One room: retry returns to level start (per-room checkpoints arrive in Phase 3). The four puzzles are redistributed across rooms then.
+- Character customization data is saved but its screen is not built yet.
+- Keypad accepts mouse clicks only (no keyboard digits yet).
+- Mouse-look/pointer-lock was not exercised in headless tests (keyboard events and the game step were).
+- Audio is synthesized blips only.
+
+## Phase 3 - THE ARRIVAL (four-room demo level)
+
+Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corridors. Each room is a 20x16 m template:
+finish its inspection and the north door opens; solve its mandatory puzzles and the exit door at the end of the
+corridor opens (green status light). Walking through it fades to the next room, where a checkpoint is saved.
+
+**Puzzles (6 mandatory, 5 types):** pod memory sequence, chip hunt (hidden object), calibration switches, maintenance
+dials, record-order deduction, final keypad. Each of the first five awards one digit; the exit code has 5 digits.
+**Code order:** the digits are listed by where they were found, never in code order. The order is spoken on a tape in the
+Observation Room (the "processing sequence"), so the player has to find and apply it.
+**Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
+a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
+**Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
+score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
+answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.
+**Lives/hints:** unchanged (5 lives, only a wrong mandatory answer or wrong final code costs one, hints are free).
+**Saves:** per-room checkpoint. Retry returns to the start of the current room with full lives; earlier rooms stay solved.
+Continue restores room, position, narrative choices and, once finished, the ending screen.
+
+### Tested
+- `npm test`: Phase 1-3 logic (data integrity across all rooms, puzzles, room progress, dialogue, ending rule, both
+  endings through a scripted playthrough, save/load of ending and choices).
+- `node tests/e2e.mjs`: headless browser, two full playthroughs through the real UI (clicks and key presses): Ending B
+  (all evidence, challenges, refresh mid-level, refresh on the ending) and Ending A (mandatory only, game over, retry
+  from the room checkpoint), plus a corrupt save.
+
+### Known limitations / assumptions
+- Tape recordings are text transcripts with a tape sound effect, not recorded voice.
+- The keypad and puzzle screens are mouse-driven; dialogue answers also work with keys 1-3.
+- Character customization UI and full audio (ambience, music) are still to come (Phase 4).
+- The e2e test was only run in headless Chromium with software WebGL; no real-GPU or gamepad testing yet.
+- The old Phase 1-2 browser test is kept as `tests/e2e-phase2.legacy.mjs.txt` (not run; its data assumptions are outdated).

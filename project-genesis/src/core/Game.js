@@ -1,0 +1,1072 @@
+import * as THREE from 'three';
+import { EventBus } from './EventBus.js';
+import { GameState, MAX_LIVES } from './GameState.js';
+import { SaveManager } from './SaveManager.js';
+import { Input } from './Input.js';
+import { RoomManager } from '../world/RoomManager.js';
+import { EnvironmentManager } from '../world/EnvironmentManager.js';
+import { InteractionSystem } from '../world/InteractionSystem.js';
+import { ExitController } from '../world/ExitController.js';
+import { resolveContent } from '../world/InteractionContent.js';
+import { CharacterModel } from '../player/CharacterModel.js';
+import { PlayerController } from '../player/PlayerController.js';
+import { CameraController } from '../player/CameraController.js';
+import { ObjectiveManager } from '../progression/ObjectiveManager.js';
+import { HintManager } from '../progression/HintManager.js';
+import { LivesManager } from '../progression/LivesManager.js';
+import { DifficultyManager } from '../progression/DifficultyManager.js';
+import { CodeCollectionManager } from '../progression/CodeCollectionManager.js';
+import { InventoryManager } from '../inventory/InventoryManager.js';
+import { JournalManager } from '../investigation/JournalManager.js';
+import { EvidenceManager } from '../investigation/EvidenceManager.js';
+import { DialogueManager } from '../narrative/DialogueManager.js';
+import { resolveEnding } from '../narrative/EndingResolver.js';
+import { RoomProgress } from '../progression/RoomProgress.js';
+import { PuzzleManager } from '../puzzles/PuzzleManager.js';
+import { PuzzleRegistry } from '../puzzles/PuzzleRegistry.js';
+import { OBJECTIVE_SETS } from '../data/objectives.js';
+import { ROOMS } from '../data/rooms.js';
+import { ITEMS } from '../data/items.js';
+import { JOURNAL, CATEGORIES } from '../data/journal.js';
+import { PUZZLES } from '../data/puzzles.js';
+import { LEVEL } from '../data/level.js';
+import { DIALOGUES } from '../data/dialogue.js';
+import { ENDINGS } from '../data/endings.js';
+import { Sfx } from '../audio/Sfx.js';
+import { UIManager } from '../ui/UIManager.js';
+import { PuzzleUI } from '../ui/PuzzleUI.js';
+import { InventoryUI } from '../ui/InventoryUI.js';
+import { JournalUI } from '../ui/JournalUI.js';
+
+const wrapAngle = (a) => {
+  a = (a + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+};
+
+const OVERLAY_MODES = ['panel', 'puzzle', 'inventory', 'journal'];
+const STUCK_SECONDS = { guided: 40, standard: 75, expert: 150 };
+
+/** Everything the save needs to recognise: unknown ids in a modified save are dropped. */
+export function knownIds() {
+  const effects = new Set();
+  for (const room of Object.values(ROOMS)) {
+    for (const it of room.interactables) {
+      if (it.effects) effects.add(it.id);
+      if ((it.variants ?? []).some((v) => v.effects)) effects.add(`${it.id}#v`);
+    }
+  }
+  for (const p of Object.values(PUZZLES)) if (p.effects) effects.add(`puzzle:${p.id}`);
+  return {
+    rooms: new Set(Object.keys(ROOMS)),
+    items: new Set(Object.keys(ITEMS)),
+    journal: new Set(Object.keys(JOURNAL)),
+    puzzles: new Set(Object.keys(PUZZLES)),
+    effects,
+  };
+}
+
+/**
+ * Game owns the loop and wires systems together through the EventBus.
+ * Modes: menu | playing | panel (inspecting / dialogue) | puzzle | inventory | journal | paused | cutscene | transition | gameover | ending
+ */
+export class Game {
+  constructor(container) {
+    this.container = container;
+    this.mode = 'menu';
+    this.bus = new EventBus();
+    this.state = new GameState(this.bus);
+    this.input = new Input();
+    this.clock = new THREE.Clock();
+    this.pendingCutscene = false;
+    this.cutscene = null;
+    this.panelPuzzle = null;
+    this.currentPuzzle = null;
+    this.stuck = 0;
+    this._expectUnlock = false;
+    this._lockTouched = -1e9;
+    this._cutCam = new THREE.PerspectiveCamera();
+    this._posTimer = 0;
+    this._returnMode = 'playing';
+    this.transition = null;
+    this.fadeEl = document.getElementById('fade');
+
+    // Renderer / scene
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    container.appendChild(this.renderer.domElement);
+    this.canvas = this.renderer.domElement;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+
+    // Save + settings
+    this.save = new SaveManager({
+      bus: this.bus,
+      state: this.state,
+      known: knownIds(),
+      getPosition: () => this._position(),
+    });
+    this.settings = this.save.loadSettings();
+
+    // Gameplay systems (all read through `state`)
+    this.lives = new LivesManager({ bus: this.bus, state: this.state, max: MAX_LIVES });
+    this.codes = new CodeCollectionManager({ bus: this.bus, state: this.state, puzzles: PUZZLES, level: LEVEL });
+    this.inventory = new InventoryManager({ bus: this.bus, state: this.state, items: ITEMS });
+    this.journal = new JournalManager({ bus: this.bus, state: this.state, entries: JOURNAL });
+    this.evidence = new EvidenceManager({ state: this.state, entries: JOURNAL });
+    this.difficulty = new DifficultyManager({
+      bus: this.bus,
+      state: this.state,
+      puzzles: PUZZLES,
+      getSetting: () => this.settings.difficulty,
+    });
+    this.puzzles = new PuzzleManager({
+      bus: this.bus,
+      state: this.state,
+      defs: PUZZLES,
+      registry: PuzzleRegistry.withDefaults(),
+      ctx: { codes: this.codes },
+      getProfile: () => this.difficulty.profile,
+    });
+    this.roomProgress = new RoomProgress({ bus: this.bus, state: this.state, puzzles: PUZZLES, rooms: ROOMS });
+    this.dialog = new DialogueManager({ bus: this.bus, state: this.state, dialogues: DIALOGUES, journal: this.journal });
+    this.objectives = new ObjectiveManager({ bus: this.bus, state: this.state, set: OBJECTIVE_SETS[this.state.currentRoom] });
+    this.hints = new HintManager({ bus: this.bus, objectives: this.objectives, getProfile: () => this.difficulty.profile });
+    this.exit = new ExitController({
+      bus: this.bus,
+      state: this.state,
+      codes: this.codes,
+      level: LEVEL,
+      lock: ROOMS.exit.lock,
+    });
+    this.sfx = new Sfx();
+    this.sfx.setVolume(this.settings.volume);
+    this.sfx.setMuted(this.settings.muted);
+
+    // World
+    this.env = new EnvironmentManager(this.scene);
+    this.rooms = new RoomManager(this.scene, this.bus);
+    this.model = new CharacterModel();
+    this.scene.add(this.model.root);
+    this.player = null;
+    this.cameraCtl = null;
+    this.interaction = null;
+    this.room = null;
+
+    // UI
+    this.ui = new UIManager({
+      onNewGame: () => this.requestNewGame(),
+      onConfirmNew: () => {
+        this.ui.showConfirm(false);
+        this.newGame();
+      },
+      onContinue: () => this.continueGame(),
+      onResume: () => this.resume(),
+      onMainMenu: () => this.goToMenu(),
+      onRetry: () => this.retry(),
+      onSettings: (s) => this.applySettings(s),
+      onPanelAction: () => this.beginPanelPuzzle(),
+      onChoice: (i) => this.chooseDialogue(i),
+    });
+    this.ui.setSettings(this.settings);
+    this.puzzleUI = new PuzzleUI({
+      root: this.ui.el.puzzle,
+      submit: (answer) => this.puzzles.submit(this.currentPuzzle.id, answer),
+      onHint: (def) => this.hints.requestFor(def),
+      onClose: () => this.closePuzzle(),
+      onSolved: (def) => this.puzzleSolved(def),
+      getProfile: () => this.difficulty.profile,
+      getSlots: () => this.codes.slots(),
+    });
+    this.inventoryUI = new InventoryUI({ root: this.ui.el.inventory, getItems: () => this.inventory.list() });
+    this.journalUI = new JournalUI({
+      root: this.ui.el.journal,
+      getEntries: () => this.journal.list(),
+      categories: CATEGORIES,
+      onRead: (id) => this.journal.markRead(id),
+    });
+
+    this.buildLevel();
+    this.env.initParticles(this.room.data.size);
+    this._refreshHud();
+    this._refreshMenu();
+    this._bindEvents();
+  }
+
+  // ------------------------------------------------------------------ level / world
+
+  /** (Re)build the room from data and restore everything the state says has happened. Safe to call repeatedly. */
+  buildLevel() {
+    this.interaction?.dispose();
+    this.room = this.rooms.load(this.state.currentRoom);
+    const spawn = this.room.data.spawn;
+    if (!this.player) {
+      this.player = new PlayerController({
+        model: this.model,
+        colliders: this.room.colliders,
+        spawn,
+        getFloorHeight: (x, z) => this.room.getFloorHeight(x, z),
+      });
+      this.cameraCtl = new CameraController(this.camera, this.room.colliders, { yaw: spawn.yaw });
+    } else {
+      this.player.colliders = this.room.colliders;
+      this.cameraCtl.colliders = this.room.colliders;
+    }
+    const pos = this.state.position;
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z) && this._insideRoom(pos.x, pos.z)) {
+      this.player.teleport(pos.x, pos.z);
+      this.cameraCtl.yaw = Number.isFinite(pos.yaw) ? pos.yaw : spawn.yaw;
+    } else {
+      this.player.teleport(spawn.x, spawn.z);
+      this.cameraCtl.yaw = spawn.yaw;
+    }
+    this.cameraCtl.pitch = 0;
+    this.cameraCtl.update(1, this.player.position);
+
+    this.interaction = new InteractionSystem({ scene: this.scene, bus: this.bus, room: this.room });
+    this.interaction.locked = false;
+    this.exit.setRoom(this.room);
+    this.objectives.setSet(OBJECTIVE_SETS[this.state.currentRoom]);
+    this.roomProgress.check(this.state.currentRoom); // repairs a save made between the last solve and the flag
+    this._syncWorld();
+  }
+
+  _insideRoom(x, z) {
+    const { w, d } = this.room.data.size;
+    const { corridor: c, door } = this.room.data;
+    if (Math.abs(x) <= w / 2 - 0.3 && Math.abs(z) <= d / 2 - 0.3) return true;
+    return !!(c && door && this.state.getFlag(door.openFlag) && z < -d / 2 && z > -d / 2 - c.depth - 3);
+  }
+
+  _position() {
+    if (!this.player || this.mode === 'menu') return null;
+    const p = this.player.position;
+    return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +this.cameraCtl.yaw.toFixed(3) };
+  }
+
+  /** Put the freshly built room into the state's current condition (instantly, no sounds or toasts). */
+  _syncWorld() {
+    const room = this.room;
+    const data = room.data;
+    for (const fc of data.flagColors ?? []) if (this.state.getFlag(fc.flag)) room.setPropColor(fc.prop, fc.color);
+    if (data.door && this.state.getFlag(data.door.openFlag)) room.door?.openInstant();
+    const solved = this.state.getFlag(`room.${data.id}.solved`) || this.state.getFlag(LEVEL.exitFlag);
+    if (data.corridor?.status) room.setPropColor(data.corridor.status, solved ? 0x34f5a1 : 0xff3b6b);
+    if (solved) this.exit.openDoor(true);
+    for (const key of this.state.effects) {
+      if (key.startsWith('puzzle:')) this._runEffects(PUZZLES[key.slice(7)]?.effects, null, true);
+      else if (key.endsWith('#v')) {
+        const it = room.interactables.find((i) => `${i.id}#v` === key);
+        if (it) for (const v of it.def.variants ?? []) this._runEffects(v.effects, it, true);
+      } else {
+        const it = room.interactables.find((i) => i.id === key);
+        if (it) this._runEffects(it.def.effects, it, true);
+      }
+    }
+    this.exit.refresh();
+  }
+
+  /** One-time world reactions (drawer slides, chip vanishes, panel opens...). `instant` = restoring a save. */
+  _runEffects(effects, interactable, instant = false) {
+    for (const e of effects ?? []) {
+      if (e.type === 'slideProp') this.room.slideProp(e.id, e.delta, instant ? 0 : e.duration);
+      else if (e.type === 'hideProp') this.room.setPropVisible(e.id, false);
+      else if (e.type === 'setPropColor') this.room.setPropColor(e.id, e.color);
+      else if (e.type === 'disable' && interactable) interactable.enabled = false;
+      else if (e.type === 'giveItem' && !instant) this.inventory.add(e.id);
+    }
+  }
+
+  _applyOnce(key, effects, interactable) {
+    if (!effects || this.state.effects.includes(key)) return;
+    this.state.effects.push(key);
+    this._runEffects(effects, interactable, false);
+    this.bus.emit('effects:applied', { key });
+  }
+
+  _refreshHud() {
+    const hud = this.ui.hud;
+    hud.setRoom(this.room.data.name);
+    hud.setObjectives(this.objectives.snapshot());
+    hud.setLives(this.state.lives, MAX_LIVES);
+    hud.setCode(this.codes.count, this.codes.total);
+    hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
+  }
+
+  // ------------------------------------------------------------------ events
+
+  _bindEvents() {
+    const hud = this.ui.hud;
+
+    this.bus.on('interaction:available', (info) => hud.setPrompt(info ? info.prompt : null));
+    this.bus.on('interaction:activated', ({ interactable }) => this._onInteract(interactable));
+
+    this.bus.on('state:flag', ({ key }) => {
+      for (const fc of this.room.data.flagColors ?? []) if (fc.flag === key) this.room.setPropColor(fc.prop, fc.color);
+      if (key === `corridor.${this.room.data.id}.entered`) {
+        const id = this.room.data.id;
+        const solved = this.state.getFlag(`room.${id}.solved`);
+        hud.toast(
+          solved
+            ? 'NOVA: The way ahead is open, Subject 07.'
+            : id === 'reception'
+              ? 'NOVA: This door requires authorization, Subject 07. The evaluation is not finished yet.'
+              : 'NOVA: The door at the end of this corridor opens when this area is complete, Subject 07.',
+          'nova',
+          7000,
+        );
+      }
+    });
+
+    // --- Tasks ---
+    this.bus.on('objectives:changed', (snap) => hud.setObjectives(snap));
+    this.bus.on('objective:completed', ({ objective }) => {
+      hud.toast(`TASK COMPLETE \u2014 ${objective.title.replace(' (optional)', '')}`, 'good');
+      this.sfx.complete();
+    });
+    this.bus.on('objective:revealed', ({ objective }) => {
+      hud.toast(`NEW TASK \u2014 ${objective.title}`, 'info');
+      this.sfx.blip();
+    });
+
+    // --- Room inspected: tell the player, then show the door opening (cutscene starts when the panel closes) ---
+    this.bus.on('room:inspected', ({ room }) => {
+      if (room !== this.room.data.id) return;
+      const d = this.room.data;
+      this.pendingCutscene = true;
+      hud.banner('INSPECTION COMPLETE', d.inspectedMessage ?? 'The door is unlocked.');
+      hud.toast(`NOVA: Inspection complete, Subject 07. ${d.inspectedMessage ?? ''}`, 'nova', 7000);
+      this.sfx.chime();
+    });
+    this.bus.on('room:solved', ({ id }) => {
+      if (id !== this.room.data.id) return;
+      const d = this.room.data;
+      if (d.corridor?.status) this.room.setPropColor(d.corridor.status, 0x34f5a1);
+      this.exit.openDoor(false);
+      hud.banner('AREA CLEARED', 'The exit door at the end of the corridor is open');
+      hud.toast('NOVA: Area cleared, Subject 07. The exit door at the end of the corridor is open.', 'nova', 7000);
+      this.sfx.chime();
+    });
+    this.bus.on('door:opening', () => this.sfx.door());
+    this.bus.on('exit:opening', () => this.sfx.door());
+
+    // --- Puzzles, rewards, lives ---
+    this.bus.on('puzzle:completed', ({ id, def }) => {
+      this._applyOnce(`puzzle:${id}`, def.effects, null);
+      if (id !== LEVEL.exitPuzzle) {
+        hud.toast(`PUZZLE SOLVED \u2014 ${def.title}`, 'good');
+        this.sfx.complete();
+      }
+    });
+    this.bus.on('code:digit', ({ digit, source, count, total }) => {
+      hud.setCode(count, total);
+      hud.toast(`DIGIT RECOVERED: ${digit} \u2014 ${source}`, 'good', 6500);
+      this.sfx.digit();
+    });
+    this.bus.on('puzzles:solved', () => {
+      hud.toast('All five authorization digits are on record. The order is not stated on any of them.', 'nova', 8000);
+    });
+    this.bus.on('puzzle:wrong', () => this.sfx.error());
+    this.bus.on('lives:changed', ({ lives, delta }) => {
+      hud.setLives(lives, MAX_LIVES);
+      if (delta < 0) hud.toast(`Lives remaining: ${lives}`, 'info', 3500);
+    });
+    this.bus.on('lives:depleted', () => this._gameOver());
+    this.bus.on('inventory:added', ({ def }) => {
+      hud.toast(`ITEM ACQUIRED \u2014 ${def.name}`, 'good', 5500);
+      hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
+      this.sfx.blip();
+    });
+    this.bus.on('journal:added', ({ def }) => {
+      hud.toast(`JOURNAL UPDATED \u2014 ${def.title}`, 'info', 4500);
+      hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
+    });
+    this.bus.on('journal:read', () => hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount }));
+
+    // --- Hints ---
+    this.bus.on('hint:show', ({ stage, total, text, source }) => {
+      hud.showHint(source === 'nova' ? `NOVA // SUGGESTION ${stage}/${total}` : `HINT ${stage}/${total}`, text);
+      this.sfx.hint();
+    });
+    this.bus.on('hint:none', () => hud.toast('NOVA: No further guidance is needed at this time.', 'nova', 3500));
+
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (this.mode !== 'playing') return;
+      if (document.pointerLockElement === this.canvas || e.buttons & 1) {
+        this.cameraCtl.addLook(e.movementX, e.movementY);
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === this.canvas) {
+        // A lock that arrives late (requested just before a clickable panel opened) must not swallow the clicks
+        if (!['playing', 'cutscene', 'transition'].includes(this.mode)) this._releasePointer();
+        return;
+      }
+      if (this._expectUnlock || performance.now() - this._lockTouched < 800) {
+        this._expectUnlock = false; // we released (or re-requested) it ourselves moments ago: not the player pressing ESC
+        return;
+      }
+      // Lock lost (usually ESC). A panel just closes; normal play pauses. Click the game to re-capture the mouse.
+      if (this.mode === 'panel') this.closePanel();
+      else if (this.mode === 'playing') this.pause();
+    });
+
+    // ESC when the pointer is not locked (when locked, the browser reports it via pointerlockchange)
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape' || e.repeat) return;
+      if (!this.ui.el.settings.classList.contains('hidden')) return this.ui.showSettings(false);
+      if (!this.ui.el.credits.classList.contains('hidden')) return this.ui.showCredits(false);
+      if (this.mode === 'panel') this.closePanel();
+      else if (this.mode === 'puzzle') this.closePuzzle();
+      else if (this.mode === 'inventory') this.closeInventory();
+      else if (this.mode === 'journal') this.closeJournal();
+      else if (this.mode === 'playing') this.pause();
+      else if (this.mode === 'paused') this.resume();
+    });
+
+    window.addEventListener('beforeunload', () => this.save.flush());
+    document.addEventListener('visibilitychange', () => document.hidden && this.mode !== 'menu' && this.save.flush());
+
+    this.canvas.addEventListener('click', () => {
+      if (this.mode === 'playing' && document.pointerLockElement !== this.canvas) {
+        this._requestLock();
+      }
+    });
+  }
+
+  _onInteract(interactable) {
+    const def = interactable.def;
+    const hud = this.ui.hud;
+    this.mode = 'panel';
+    this.interaction.locked = true;
+    hud.setPrompt(null);
+    this._releasePointer(); // the panel has clickable buttons (puzzle, answers); keys E / F / 1-3 work too
+
+    // 1. An item that is used here (the access chip at the exit lock, the service key on the archive)
+    const u = def.uses;
+    if (u && !this.state.getFlag(u.flag) && this.inventory.has(u.item) && !this.inventory.isUsed(u.item)) {
+      this.inventory.use(u.item, def.id);
+      this.state.setFlag(u.flag, true);
+      hud.toast(u.message, 'good', 5500);
+      this.sfx.complete();
+      hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
+    }
+
+    // 2. What the panel says (decided before this interaction's own flag is set)
+    const tokens = { ...this.objectives.counts(), digits: this.codes.count, digitTotal: this.codes.total };
+    const content = resolveContent(def, (f) => this.state.getFlag(f), tokens);
+    const ex = content.extras ?? {};
+
+    // 3. Consequences: world effects, flags, journal
+    this._applyOnce(def.id, def.effects, interactable);
+    if (ex.effects) this._applyOnce(`${def.id}#v`, ex.effects, interactable);
+    const flag = ex.setsFlag ?? def.setsFlag;
+    if (flag) this.state.setFlag(flag, true);
+    const jr = ex.journal ?? def.journal;
+    if (jr) this.journal.add(jr);
+    if (def.sfx === 'recording') this.sfx.recording();
+
+    // 4. A conversation behind this object?
+    this.panelPuzzle = null;
+    if (def.dialogue) {
+      const view = this.dialog.begin(def.dialogue);
+      if (view) {
+        this._showDialogue(view);
+        this.sfx.interact();
+        return;
+      }
+    }
+
+    // 5. A puzzle behind this object?
+    let action = null;
+    const pdef = def.puzzle ? PUZZLES[def.puzzle] : null;
+    if (pdef && !this.puzzles.isCompleted(pdef.id)) {
+      const chk = this.puzzles.check(pdef.id);
+      if (chk.ok) {
+        action = { label: pdef.exit ? 'ENTER CODE' : `BEGIN: ${pdef.title.toUpperCase()}` };
+        this.panelPuzzle = pdef.id;
+      } else if (chk.message && !(pdef.exit && !this.state.getFlag('exit.powered'))) {
+        content.lines.push(chk.message);
+      }
+    }
+
+    this.ui.showPanel({ ...content, action });
+    this.sfx.interact();
+  }
+
+  _showDialogue(view) {
+    this.ui.showPanel({ tag: view.tag, title: view.title, lines: view.lines, choices: view.choices, novaLines: true });
+  }
+
+  /** Picks answer `index` (0-based) of the open conversation. */
+  chooseDialogue(index) {
+    if (this.mode !== 'panel' || !this.dialog.active) return;
+    const view = this.dialog.choose(index);
+    if (view) {
+      this._showDialogue(view);
+      this.sfx.blip();
+    }
+  }
+
+  // ------------------------------------------------------------------ modes
+
+  _requestLock() {
+    if (this.mode !== 'playing') return; // panels and menus are clickable: never capture the mouse there
+    this._lockTouched = performance.now();
+    try {
+      const p = this.canvas.requestPointerLock();
+      if (p && p.catch) p.catch(() => {});
+    } catch {
+      /* pointer lock unavailable: keyboard play still works */
+    }
+  }
+
+  /** Free the cursor for a clickable screen without it counting as "the player pressed ESC". */
+  _releasePointer() {
+    this._lockTouched = performance.now();
+    if (document.pointerLockElement === this.canvas) {
+      this._expectUnlock = true;
+      document.exitPointerLock();
+    }
+  }
+
+  _enterPlay(lock = true) {
+    this.sfx.unlock();
+    this.ui.showStart(false);
+    this.ui.hud.setVisible(true);
+    this.input.clear();
+    this.mode = 'playing';
+    if (lock) this._requestLock();
+  }
+
+  requestNewGame() {
+    if (this.save.hasSave()) this.ui.showConfirm(true);
+    else this.newGame();
+  }
+
+  newGame() {
+    this.sfx.unlock();
+    this.save.clear();
+    this.state.reset();
+    this._resetRuntime();
+    this.buildLevel();
+    this.save.captureCheckpoint();
+    this.save.flush();
+    this._refreshHud();
+    this._enterPlay();
+    setTimeout(
+      () =>
+        this.mode !== 'menu' &&
+        this.ui.hud.toast(
+          'NOVA: Welcome, Subject 07. Please inspect this room \u2014 four items need your attention. Press H if you would like guidance.',
+          'nova',
+          9000,
+        ),
+      900,
+    );
+  }
+
+  /** @returns {boolean} true if a saved game was loaded */
+  continueGame() {
+    this.sfx.unlock();
+    const res = this.save.load();
+    if (!res.ok) {
+      this._refreshMenu();
+      return false;
+    }
+    this.state.hydrate(res.progress);
+    this._resetRuntime();
+    this.buildLevel();
+    if (!this.save.checkpoint) this.save.captureCheckpoint();
+    this._refreshHud();
+    const finished = this.state.lives <= 0 || !!this.state.ending || this.state.getFlag(LEVEL.exitFlag);
+    this._enterPlay(!finished); // a finished game shows a clickable screen: never capture the mouse
+    this.ui.hud.toast('Game loaded. Progress is saved automatically.', 'info', 3500);
+    if (this.state.lives <= 0) this._gameOver();
+    else if (finished) this._showEnding();
+    return true;
+  }
+
+  /** Clears per-session runtime state that is not part of the save. */
+  _resetRuntime() {
+    this.puzzles.instances.clear();
+    this.hints.reset();
+    this.pendingCutscene = false;
+    this.cutscene = null;
+    this.currentPuzzle = null;
+    this.panelPuzzle = null;
+    this.stuck = 0;
+    this.transition = null;
+    this.dialog.close();
+    if (this.fadeEl) this.fadeEl.style.opacity = '0';
+    this.ui.hud.setLetterbox(false);
+    for (const k of ['panel', 'puzzle', 'inventory', 'journal', 'gameover', 'ending', 'pause']) {
+      this.ui.el[k].classList.add('hidden');
+    }
+  }
+
+  /** Back to the start of the current area (its checkpoint) with full lives. Hints are not reset; the assistance profile is kept. */
+  retry() {
+    const cp = this.save.checkpoint;
+    const keep = { stats: this.state.stats, difficulty: this.state.difficulty };
+    if (cp) this.state.hydrate({ ...cp, stats: { ...keep.stats, retries: keep.stats.retries + 1 }, difficulty: keep.difficulty });
+    else {
+      this.state.reset();
+      this.state.stats = { ...keep.stats, retries: keep.stats.retries + 1 };
+      this.state.difficulty = keep.difficulty;
+    }
+    this.state.lives = MAX_LIVES;
+    this.state.position = null;
+    this._resetRuntime();
+    this.buildLevel();
+    this._refreshHud();
+    this.save.flush();
+    this._enterPlay();
+    this.ui.hud.toast('Evaluation resumed from the checkpoint.', 'nova', 4500);
+  }
+
+  _gameOver() {
+    if (this.mode === 'gameover') return;
+    this._closeOverlays();
+    this.mode = 'gameover';
+    this.cutscene = null;
+    this.ui.hud.setLetterbox(false);
+    this._releasePointer();
+    this.ui.showGameOver(true, {
+      detail: 'All lives were used. You can try again from the start of this area \u2014 earlier areas stay solved, and what you have learned stays with you.',
+    });
+    this.save.flush();
+  }
+
+  /** The final screen. The ending comes from the narrative state (evidence, restricted files, choices): never random. */
+  _showEnding() {
+    this._closeOverlays();
+    this.mode = 'ending';
+    this.cutscene = null;
+    this.ui.hud.setLetterbox(false);
+    this._releasePointer();
+    if (!this.state.ending) {
+      this.state.ending = resolveEnding(this.state.narrative);
+      this.bus.emit('ending:set', { ending: this.state.ending });
+    }
+    this.state.completed = true;
+    const s = Math.floor(this.state.stats.playSeconds);
+    this.ui.showEnding(true, ENDINGS[this.state.ending], [
+      ['Lives remaining', `${this.state.lives} / ${MAX_LIVES}`],
+      ['Puzzles solved', this.puzzles.completedCount],
+      ['Hints used', Object.values(this.state.puzzles).reduce((n, p) => n + (p.hints ?? 0), 0)],
+      ['Optional evidence', `${this.state.narrative.evidence.length} / ${this.evidence.totalOptional}`],
+      ['Time', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`],
+    ]);
+    this.save.flush();
+  }
+
+  _closeOverlays() {
+    this.ui.hidePanel();
+    this.puzzleUI.close();
+    this.inventoryUI.close();
+    this.journalUI.close();
+    this.interaction.locked = false;
+  }
+
+  goToMenu() {
+    this.save.flush();
+    this._closeOverlays();
+    this.ui.showPause(false);
+    this.ui.showGameOver(false);
+    this.ui.showEnding(false);
+    if (this.fadeEl) this.fadeEl.style.opacity = '0';
+    this.transition = null;
+    this.ui.hud.setVisible(false);
+    this._releasePointer();
+    this.mode = 'menu';
+    this.cutscene = null;
+    this.ui.hud.setLetterbox(false);
+    this._refreshMenu();
+    this.ui.showStart(true);
+  }
+
+  _refreshMenu() {
+    const peek = this.save.peek();
+    if (peek.ok) {
+      const p = peek.progress;
+      const digits = Object.keys(p.digits).length;
+      this.ui.setContinue(`Saved game \u2014 ${ROOMS[p.room]?.name ?? ''} \u00B7 ${digits}/${this.codes.total} digits \u00B7 ${p.lives} lives`);
+    } else {
+      this.ui.setContinue(null);
+      if (peek.recovered) this.ui.$('menu-save-info').textContent = 'The saved game could not be read and was set aside. Start a new game.';
+    }
+  }
+
+  applySettings(s) {
+    this.settings = { ...this.settings, ...s };
+    this.sfx.setVolume(this.settings.volume);
+    this.sfx.setMuted(this.settings.muted);
+    this.save.saveSettings(this.settings);
+    this.hints.reset();
+  }
+
+  pause() {
+    this.mode = 'paused';
+    this.input.clear();
+    this.ui.hud.setPrompt(null);
+    this._releasePointer();
+    this.ui.showPause(true);
+  }
+
+  resume() {
+    this.ui.showPause(false);
+    this.ui.showSettings(false);
+    this.ui.showStart(false);
+    this.input.clear();
+    this.mode = 'playing';
+    this._requestLock();
+  }
+
+  closePanel() {
+    this.dialog.close();
+    this.ui.hidePanel();
+    this.interaction.locked = false;
+    this.mode = 'playing';
+    this.panelPuzzle = null;
+    this._requestLock();
+    if (this.pendingCutscene) {
+      this.pendingCutscene = false;
+      this._startCutscene('door');
+    }
+  }
+
+  beginPanelPuzzle() {
+    if (this.mode !== 'panel' || !this.panelPuzzle) return;
+    const id = this.panelPuzzle;
+    this.ui.hidePanel();
+    this.openPuzzle(id);
+  }
+
+  openPuzzle(id) {
+    const started = this.puzzles.start(id);
+    if (!started) {
+      this.closePanel();
+      return;
+    }
+    this.currentPuzzle = started.def;
+    this.mode = 'puzzle';
+    this.stuck = 0;
+    this.interaction.locked = true;
+    this.ui.hud.setPrompt(null);
+    this._releasePointer();
+    this.puzzleUI.open(started.def, started.instance);
+  }
+
+  closePuzzle() {
+    this.puzzleUI.close();
+    this.currentPuzzle = null;
+    this.interaction.locked = false;
+    if (this.mode === 'puzzle') {
+      this.mode = 'playing';
+      this.input.clear();
+      this._requestLock();
+      // The inspection can finish while the panel that started a puzzle was open: show the door opening now
+      if (this.pendingCutscene) {
+        this.pendingCutscene = false;
+        this._startCutscene('door');
+      }
+    }
+  }
+
+  puzzleSolved(def) {
+    if (this.mode !== 'puzzle') return;
+    this.closePuzzle();
+    if (def.exit) this._startCutscene('final');
+  }
+
+  openInventory() {
+    this.mode = 'inventory';
+    this.interaction.locked = true;
+    this.ui.hud.setPrompt(null);
+    this._releasePointer();
+    this.inventoryUI.open();
+  }
+
+  closeInventory() {
+    this.inventoryUI.close();
+    this.interaction.locked = false;
+    this.mode = 'playing';
+    this.input.clear();
+    this._requestLock();
+  }
+
+  openJournal() {
+    this.mode = 'journal';
+    this.interaction.locked = true;
+    this.ui.hud.setPrompt(null);
+    this._releasePointer();
+    this.journalUI.open();
+  }
+
+  closeJournal() {
+    this.journalUI.close();
+    this.interaction.locked = false;
+    this.mode = 'playing';
+    this.input.clear();
+    this._requestLock();
+  }
+
+  // ------------------------------------------------------------------ cutscenes
+
+  /** 'door': camera turns to the room's north door and it slides open. 'final': both doors open, then the ending plays. */
+  _startCutscene(kind) {
+    const d = this.room.data;
+    const door = d.door;
+    const hd = d.size.d / 2;
+    const p = this.player.position;
+    if (kind === 'door') {
+      const hw = d.size.w / 2;
+      this.cutscene = {
+        kind,
+        t: 0,
+        dur: 4.6,
+        unlockAt: 1.0,
+        unlocked: false,
+        yaw: Math.atan2(-(door.x - p.x), -(-hd - p.z)),
+        // Establishing shot: a spot inside the room with a clear view of the door
+        vantage: new THREE.Vector3(Math.min(hw - 1, door.x + 4.5), 1.9, -hd + 5),
+        look: new THREE.Vector3(door.x, 1.4, -hd),
+      };
+      this.ui.hud.banner('INSPECTION COMPLETE', 'Door 01 unlocked \u2014 Testing Room access granted', 5200);
+    } else {
+      const zEnd = -hd - 0.3 - d.corridor.depth;
+      this.cutscene = {
+        kind,
+        t: 0,
+        dur: 4.2,
+        unlockAt: 0.5,
+        unlocked: false,
+        yaw: Math.atan2(-(door.x - p.x), -(zEnd - p.z)),
+        vantage: null,
+      };
+      this.ui.hud.banner('AUTHORIZATION ACCEPTED', 'The exit is open', 4000);
+    }
+    this.mode = 'cutscene';
+    this.input.clear();
+    this.interaction.locked = true;
+    this.ui.hud.setPrompt(null);
+    this.ui.hud.setLetterbox(true);
+  }
+
+  /** Blend the gameplay camera towards the establishing shot and back, so control returns without a jump. */
+  _blendCutsceneCamera() {
+    const c = this.cutscene;
+    if (!c.vantage) return;
+    const sm = (x) => x * x * (3 - 2 * x);
+    const clamp01 = (x) => Math.min(1, Math.max(0, x));
+    const b = Math.min(sm(clamp01(c.t / 1.0)), sm(clamp01((c.dur - c.t) / 0.9)));
+    this._cutCam.position.copy(c.vantage);
+    this._cutCam.lookAt(c.look);
+    this.camera.position.lerp(c.vantage, b);
+    this.camera.quaternion.slerp(this._cutCam.quaternion, b);
+  }
+
+  _stepCutscene(dt) {
+    const c = this.cutscene;
+    c.t += dt;
+    const k = 1 - Math.exp(-3.5 * dt);
+    this.cameraCtl.yaw += wrapAngle(c.yaw - this.cameraCtl.yaw) * k;
+    this.cameraCtl.pitch += (-0.1 - this.cameraCtl.pitch) * k;
+    if (!c.unlocked && c.t >= c.unlockAt) {
+      c.unlocked = true;
+      if (c.kind === 'door') this.room.door.unlock();
+      else {
+        this.room.door.unlock();
+        this.exit.openDoor(false);
+      }
+    }
+    if (c.t >= c.dur) {
+      const kind = c.kind;
+      this.cutscene = null;
+      this.ui.hud.setLetterbox(false);
+      if (kind === 'final') {
+        this._showEnding();
+      } else {
+        this.mode = 'playing';
+        this.interaction.locked = false;
+      }
+    }
+  }
+
+  /** Walking into the open doorway completes the follow-up task; walking through the open end door moves to the next room. */
+  _checkZones() {
+    const d = this.room.data;
+    const door = d.door;
+    if (!door || !this.room.door || this.room.door.state === 'locked') return;
+    const hd = d.size.d / 2;
+    const p = this.player.position;
+    const inCorridor = p.z < -hd - 0.5 && Math.abs(p.x - door.x) < door.width / 2;
+    if (inCorridor) this.state.setFlag(`corridor.${d.id}.entered`, true);
+    const zEnd = -hd - 0.4 - d.corridor.depth;
+    if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && p.z < zEnd - 0.9 && inCorridor) {
+      this.changeRoom(d.next);
+    }
+  }
+
+  // ------------------------------------------------------------------ room transitions
+
+  /** Fade out, build the next room, save a checkpoint there, fade in. */
+  changeRoom(next) {
+    if (this.mode === 'transition' || !ROOMS[next]) return;
+    this.state.setFlag(`room.${this.room.data.id}.exited`, true);
+    this.mode = 'transition';
+    this.transition = { t: 0, phase: 'out', next };
+    this.input.clear();
+    this.interaction.locked = true;
+    this.ui.hud.setPrompt(null);
+  }
+
+  _stepTransition(dt) {
+    const tr = this.transition;
+    const FADE = 0.6;
+    tr.t += dt;
+    if (tr.phase === 'out') {
+      this.fadeEl.style.opacity = String(Math.min(1, tr.t / FADE));
+      if (tr.t >= FADE) {
+        this.state.room = tr.next;
+        this.state.position = null;
+        this.buildLevel();
+        this.save.captureCheckpoint();
+        this._refreshHud();
+        this.bus.emit('room:changed', { id: tr.next });
+        this.save.flush();
+        tr.phase = 'in';
+        tr.t = 0;
+      }
+    } else {
+      this.fadeEl.style.opacity = String(Math.max(0, 1 - tr.t / FADE));
+      if (tr.t >= FADE) {
+        this.fadeEl.style.opacity = '0';
+        this.transition = null;
+        this.mode = 'playing';
+        this.interaction.locked = false;
+        this.input.clear();
+        const n = this.objectives.counts();
+        this.ui.hud.banner(this.room.data.name, 'Subject 07, please inspect the area', 4200);
+        this.ui.hud.toast(`NOVA: ${this.room.data.name}. ${n.total} items need your attention. Press H if you would like guidance.`, 'nova', 8000);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ loop
+
+  start() {
+    this.clock.start();
+    const loop = () => {
+      requestAnimationFrame(loop);
+      this.tick();
+    };
+    loop();
+  }
+
+  tick() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const t = this.clock.elapsedTime;
+    this.step(dt, t);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Simulation step, separated from rendering so tests can drive it. */
+  step(dt, t = this.clock.elapsedTime) {
+    const idle = { forward: 0, strafe: 0, run: false };
+    const pressed = (code) => this.input.wasPressed(code);
+
+    if (pressed('KeyM') && this.mode !== 'menu') {
+      this.applySettings({ muted: !this.settings.muted });
+      this.ui.setSettings(this.settings);
+      this.ui.hud.toast(this.settings.muted ? 'Sound muted' : 'Sound on', 'info', 1800);
+    }
+
+    if (this.mode === 'playing') {
+      this.player.update(dt, this.input.axis, this.cameraCtl.yaw);
+      this.interaction.update(t, this.player.position);
+      if (pressed('KeyE')) this.interaction.activate();
+      if (pressed('KeyH')) this.hints.request();
+      if (pressed('KeyI')) this.openInventory();
+      else if (pressed('KeyJ')) this.openJournal();
+      this.hints.update(dt);
+      this._checkZones();
+      this.state.stats.playSeconds += dt;
+      this._posTimer += dt;
+      if (this._posTimer > 5) {
+        this._posTimer = 0;
+        this.save.scheduleSave(); // keeps the saved position fresh
+      }
+    } else if (this.mode === 'panel') {
+      this.player.update(dt, idle, this.cameraCtl.yaw);
+      if (pressed('KeyE')) this.closePanel();
+      else if (pressed('KeyF')) this.beginPanelPuzzle();
+      else if (this.dialog.active) {
+        for (let i = 0; i < 3; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
+      }
+    } else if (this.mode === 'transition') {
+      this._stepTransition(dt);
+    } else if (this.mode === 'puzzle') {
+      this.player.update(dt, idle, this.cameraCtl.yaw);
+      if (pressed('KeyH') && this.currentPuzzle) this.hints.requestFor(this.currentPuzzle);
+      this.stuck += dt;
+      if (this.currentPuzzle && this.stuck > (STUCK_SECONDS[this.difficulty.profile] ?? 75)) {
+        this.stuck = 0;
+        this.hints.offerFor(this.currentPuzzle);
+      }
+    } else if (this.mode === 'inventory') {
+      if (pressed('KeyI')) this.closeInventory();
+    } else if (this.mode === 'journal') {
+      if (pressed('KeyJ')) this.closeJournal();
+    } else if (this.mode === 'cutscene') {
+      this.player.update(dt, idle, this.cameraCtl.yaw);
+      this._stepCutscene(dt);
+    }
+
+    this.room.update(dt);
+    this.cameraCtl.update(dt, this.player.position);
+    if (this.cutscene) this._blendCutsceneCamera();
+    // Hide the avatar when the camera is squeezed against a wall so it never clips into the head.
+    this.model.root.visible = this.cameraCtl.currentDistance > 0.7;
+    this.env.update(t, dt, this.player.position);
+    this.input.endFrame();
+  }
+
+  /** Snapshot used by automated tests. */
+  debug() {
+    const p = this.player.position;
+    const c = this.camera.position;
+    return {
+      mode: this.mode,
+      player: { x: p.x, y: p.y, z: p.z },
+      camera: { x: c.x, y: c.y, z: c.z },
+      speed: this.player.speed,
+      interaction: this.interaction.current ? this.interaction.current.id : null,
+      flags: { ...this.state.flags },
+      objectives: this.objectives.counts(),
+      door: this.room.door ? this.room.door.state : null,
+      exitDoor: this.room.exitDoor ? this.room.exitDoor.state : null,
+      room: this.state.room,
+      ending: this.state.ending,
+      cutscene: !!this.cutscene,
+      lives: this.state.lives,
+      digits: { ...this.state.digits },
+      inventory: [...this.state.inventory],
+      journal: [...this.state.journal],
+      profile: this.difficulty.profile,
+      expectedCode: this.codes.expectedCode(),
+    };
+  }
+}

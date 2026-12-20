@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PROJECT GENESIS</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud" class="hidden">
+      <div id="room-name"></div>
+      <div id="status">
+        <div id="lives" aria-label="Lives"></div>
+        <div id="code"><span>CODE <b id="code-count">0/5</b></span><div id="code-pips"></div></div>
+        <div id="badges"><span id="inv-badge">INVENTORY</span><span id="jr-badge">JOURNAL</span></div>
+      </div>
+      <div id="letterbox"><i></i><i></i></div>
+      <div id="controls-hint">WASD move &middot; SHIFT run &middot; E interact &middot; I inventory &middot; J journal &middot; H hint &middot; M mute &middot; ESC pause</div>
+      <div id="objectives">
+        <div id="obj-title">TASKS <span id="obj-count">0/4</span></div>
+        <ul id="obj-list"></ul>
+      </div>
+      <div id="toasts"></div>
+      <div id="banner" class="hidden">
+        <div id="banner-title"></div>
+        <div id="banner-sub"></div>
+      </div>
+      <div id="hint-card" class="hidden">
+        <div id="hint-tag"></div>
+        <div id="hint-text"></div>
+      </div>
+      <div id="prompt" class="hidden"><span class="key">E</span><span id="prompt-text"></span></div>
+    </div>
+
+    <div id="panel" class="overlay hidden">
+      <div class="holo">
+        <div class="holo-tag" id="panel-tag">TERMINAL</div>
+        <h2 id="panel-title"></h2>
+        <div id="panel-body"></div>
+        <div id="panel-choices" class="panel-choices hidden"></div>
+        <div id="panel-action" class="panel-action hidden"></div>
+        <div class="holo-foot">Press <span class="key">E</span> to close</div>
+      </div>
+    </div>
+
+    <div id="puzzle" class="overlay hidden"></div>
+    <div id="inventory" class="overlay hidden"></div>
+    <div id="journal" class="overlay hidden"></div>
+
+    <div id="start" class="overlay">
+      <div class="title-block">
+        <h1>PROJECT <span>GENESIS</span></h1>
+        <p class="tagline">You were invited to take part in an experiment.<br />You were never told what was being tested.</p>
+        <div class="menu">
+          <button id="menu-continue" class="btn" disabled>CONTINUE</button>
+          <button id="menu-new" class="btn">NEW GAME</button>
+          <button id="menu-settings" class="btn">SETTINGS</button>
+          <button id="menu-credits" class="btn">CREDITS</button>
+        </div>
+        <p class="small" id="menu-save-info">No saved game</p>
+        <p class="small">Phase 3 &mdash; The Arrival &middot; Click to capture the mouse</p>
+      </div>
+    </div>
+
+    <div id="settings" class="overlay hidden">
+      <div class="holo">
+        <div class="holo-tag">SETTINGS</div>
+        <h2>OPTIONS</h2>
+        <label class="row">Volume <input id="set-volume" type="range" min="0" max="100" value="70" /></label>
+        <label class="row">Mute <input id="set-mute" type="checkbox" /></label>
+        <label class="row">Guidance
+          <select id="set-diff">
+            <option value="adaptive">Adaptive (recommended)</option>
+            <option value="guided">More guidance</option>
+            <option value="standard">Standard</option>
+            <option value="expert">Less guidance</option>
+          </select>
+        </label>
+        <p class="pz-small">Guidance only changes how soon and how clearly NOVA helps. It never changes the puzzles.</p>
+        <div class="pz-row"><button id="set-back" class="btn small-btn">BACK</button></div>
+      </div>
+    </div>
+
+    <div id="credits" class="overlay hidden">
+      <div class="holo">
+        <div class="holo-tag">CREDITS</div>
+        <h2>PROJECT GENESIS</h2>
+        <p>Design specification and direction: Elena-Luchiana Dumitrescu.</p>
+        <p>Built with Three.js and Vite. All sound and visuals are generated in code.</p>
+        <div class="pz-row"><button id="credits-back" class="btn small-btn">BACK</button></div>
+      </div>
+    </div>
+
+    <div id="confirm" class="overlay hidden">
+      <div class="holo">
+        <div class="holo-tag">NEW GAME</div>
+        <h2>START OVER?</h2>
+        <p>You have a saved game. Starting a new game replaces it.</p>
+        <div class="pz-row"><button id="confirm-no" class="btn small-btn">CANCEL</button><button id="confirm-yes" class="btn small-btn">START NEW GAME</button></div>
+      </div>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <div class="title-block">
+        <h1>PAUSED</h1>
+        <div class="menu">
+          <button id="resume-btn" class="btn">RESUME</button>
+          <button id="pause-settings" class="btn">SETTINGS</button>
+          <button id="pause-menu" class="btn">MAIN MENU</button>
+        </div>
+        <p class="small">Progress is saved automatically</p>
+      </div>
+    </div>
+
+    <div id="gameover" class="overlay hidden">
+      <div class="title-block">
+        <h1>EVALUATION <span class="bad">SUSPENDED</span></h1>
+        <p class="tagline" id="go-detail"></p>
+        <div class="menu">
+          <button id="retry-btn" class="btn">RETRY FROM CHECKPOINT</button>
+          <button id="go-menu" class="btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="ending" class="overlay hidden">
+      <div class="title-block ending-block">
+        <div class="holo-tag" id="ending-tag">ENDING</div>
+        <h1 id="ending-title"></h1>
+        <div id="ending-lines"></div>
+        <p id="ending-teaser" class="teaser"></p>
+        <div id="ending-stats" class="stats"></div>
+        <div class="menu"><button id="ending-menu" class="btn">MAIN MENU</button></div>
+      </div>
+    </div>
+
+    <div id="fade"></div>
+
+    <div id="error" class="overlay hidden">
+      <div class="title-block">
+        <h1>SYSTEM FAULT</h1>
+        <p id="error-msg" class="small"></p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
