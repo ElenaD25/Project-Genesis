@@ -6,7 +6,7 @@ export const ICE = 0.75;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-function lerpAngle(a, b, t) {
+export function lerpAngle(a, b, t) {
   let diff = (b - a) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -49,6 +49,16 @@ export class PlayerController {
     this.position.set(x, this.getFloorHeight(x, z), z);
     this.velocity.set(0, 0, 0);
     this.vy = 0;
+  }
+
+  /** Place the avatar directly, without controls or collisions (cutscenes). `speed` only moves the legs. */
+  pose(x, y, z, facing, speed = 0, dt = 0) {
+    this.position.set(x, y, z);
+    this.velocity.set(0, 0, 0);
+    this.vy = 0;
+    this.facing = facing;
+    this.speed = speed;
+    this._sync(dt, false);
   }
 
   update(dt, input, camYaw) {

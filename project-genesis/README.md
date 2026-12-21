@@ -110,6 +110,8 @@ Observation Room (the "processing sequence"), so the player has to find and appl
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
 a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
 After each reply the other answers can be tried too; only the first answer counts towards the ending.
+**Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here, told by NOVA, and ends
+with the first steps out of the pod, where the player takes over. Space, Enter or Esc skips it; Continue and Retry do not play it.
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
 player's system and can be chosen or switched off in Settings; the text is always shown.
 **Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.

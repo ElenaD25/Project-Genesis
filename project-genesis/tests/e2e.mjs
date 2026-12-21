@@ -210,6 +210,29 @@ await lightLoop();
 await page.click('#menu-new');
 await page.waitForTimeout(400);
 let s = await dbg();
+check('a new game opens with the intro, without the HUD', s.mode === 'intro' && (await visible('#intro')) && !(await visible('#hud')));
+await shot('01b-intro');
+// Shots wait for NOVA's voice, which does not run faster with the simulation: allow for the longest wait
+const introShot = () => page.evaluate(() => window.__GENESIS__.intro?.shot.id);
+for (let i = 0; i < 60 && !['wake', undefined].includes(await introShot()); i++) await sim(2);
+check('the intro reaches the pod in the present', (await introShot()) === 'wake');
+for (let i = 0; i < 20 && (await dbg()).mode === 'intro'; i++) await sim(2);
+s = await dbg();
+check('after the intro the player has control, out of the pod', !(await visible('#intro')) && (await visible('#hud')) && s.player.x > -4 && s.player.y < 0.01, JSON.stringify(s.player));
+check('the intro leaves the pod closed and the lights on', await page.evaluate(() => { const g = window.__GENESIS__; const p = g.room.props.get('pod-glass'); return p.scale.y === 1 && Math.abs(p.position.y - 1.5) < 1e-6 && g.env.powerTarget === 1 && document.getElementById('fade').style.opacity === '0' && g.model.body.rotation.x === 0; }));
+
+// --- pause and resume, also after a visit to the settings
+for (const viaSettings of [false, true]) {
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__GENESIS__.pause());
+  if (viaSettings) {
+    await page.click('#pause-settings');
+    await page.click('#set-back');
+  }
+  await page.click('#resume-btn');
+  check(`RESUME returns to the game${viaSettings ? ' after opening the settings' : ''}`, (await dbg()).mode === 'playing' && !(await visible('#pause')) && !(await visible('#start')) && !(await visible('#settings')));
+}
+s = await dbg();
 check('new game: playing in the Reception Room with 5 lives', s.mode === 'playing' && s.room === 'reception' && s.lives === 5);
 check('HUD code counter shows 0/5', (await text('#code-count')) === '0/5');
 
@@ -432,6 +455,10 @@ page.on('dialog', (d) => d.accept());
 await page.click('#menu-new');
 await page.waitForSelector('#confirm:not(.hidden)', { timeout: 2000 }).catch(() => {});
 if (await visible('#confirm')) await page.click('#confirm-yes');
+await page.waitForTimeout(200);
+await page.keyboard.press('Space');
+await sim(0.1);
+check('SPACE skips the intro', (await dbg()).mode === 'playing' && !(await visible('#intro')));
 await page.waitForTimeout(400);
 s = await dbg();
 check('run 2: new game starts a fresh Reception Room (old save replaced)', s.room === 'reception' && s.lives === 5 && Object.keys(s.digits).length === 0 && s.ending === null);

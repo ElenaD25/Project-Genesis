@@ -107,6 +107,20 @@ export class UIManager {
     this.el.start.classList.toggle('hidden', !v);
   }
 
+  /** The opening: `shot` from data/intro.js, or null when it is over. */
+  introShot(shot) {
+    this.$('intro').classList.toggle('hidden', !shot);
+    this.$('app').classList.toggle('memory', !!shot?.memory);
+    this.$('intro-line').textContent = '';
+    for (const c of ['invite', 'elapsed']) this.$(`intro-${c}`).classList.toggle('hidden', shot?.card !== c);
+  }
+
+  introLine(text) {
+    const old = this.$('intro-line');
+    const el = h('p', { id: 'intro-line' }, text); // a new element, so its fade-in plays again
+    old.replaceWith(el);
+  }
+
   /** `info` = null (no save) or a short summary line */
   setContinue(info) {
     const b = this.$('menu-continue');

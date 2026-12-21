@@ -361,3 +361,22 @@ body:has(#panel:not(.hidden)) #controls-hint { display: none; }
 #ending-lines p.nova { color: var(--cyan); }
 @keyframes endfade { to { opacity: 1; } }
 .teaser { letter-spacing: 0.35em; color: var(--magenta); margin: 26px 0; opacity: 0; animation: endfade 1.5s ease forwards; animation-delay: var(--teaser-delay, 6s); }
+
+/* The opening */
+#app.memory canvas { filter: grayscale(0.8) sepia(0.3) contrast(0.9) brightness(1.3); }
+#intro { position: fixed; inset: 0; z-index: 26; pointer-events: none; }
+#intro > i { position: absolute; left: 0; right: 0; height: 12vh; background: #000; }
+#intro > i:nth-of-type(1) { top: 0; }
+#intro > i:nth-of-type(2) { bottom: 0; }
+#intro-line { position: absolute; left: 50%; bottom: 6vh; width: min(860px, 70vw); line-height: 1.2; margin: 0; transform: translateX(-50%); text-align: center; font-size: clamp(16px, 1.7vw, 22px); letter-spacing: 0.04em; color: #efeaff; translate: 0 50%; animation: intro-in 0.7s ease-out; }
+#intro-skip { position: absolute; right: 28px; bottom: 6vh; translate: 0 50%; font-size: 12px; letter-spacing: 0.18em; color: rgba(232, 230, 255, 0.6); }
+#intro-invite { position: absolute; left: 50%; top: 45%; width: min(460px, 86vw); padding: 30px 34px; transform: translate(-50%, -50%) rotate(-1.2deg); background: #e9e4d8; color: #221d2e; box-shadow: 0 0 70px rgba(150, 190, 255, 0.28); animation: intro-in 1.4s ease-out; }
+#intro-invite .from { font-size: 12px; letter-spacing: 0.32em; color: #6b3fa0; }
+#intro-invite h2 { margin: 10px 0 14px; font-weight: 300; font-size: 30px; letter-spacing: 0.22em; }
+#intro-invite dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 18px 0 0; font-size: 14px; }
+#intro-invite dt { color: #665f75; }
+#intro-invite dd { margin: 0; font-weight: 600; }
+#intro-invite s { display: block; width: 100%; height: 1.15em; background: #15111f; }
+#intro-elapsed { position: absolute; left: 0; right: 0; top: 47%; text-align: center; font-size: 18px; letter-spacing: 0.35em; color: rgba(232, 230, 255, 0.75); animation: intro-in 1s ease-out; }
+#intro-elapsed b { color: var(--magenta); }
+@keyframes intro-in { from { opacity: 0; } }

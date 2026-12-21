@@ -360,7 +360,7 @@ const SOL = {
   check('then she stands behind the player for 3 seconds, once', STAYS === 3 && Math.abs(there - 3) < 0.05 && !fb.here, `${there.toFixed(2)} s`);
   check('she always has her 3 seconds before the power is back', APPEARS[1] + STAYS < PUNISHMENTS.blackout.seconds);
   fb.show(true);
-  visible(APPEARS[1] + 0.5);
+  for (let i = 0; i < 20 && !fb.here; i++) visible(0.5); // she comes at a random moment
   const wasHere = fb.here;
   fb.show(false);
   check('she is gone when the power comes back', wasHere && visible(12) === 0);

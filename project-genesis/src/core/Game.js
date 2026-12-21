@@ -1,3 +1,4 @@
+import { Intro, HANDOVER } from '../narrative/Intro.js';
 import * as THREE from 'three';
 import { EventBus } from './EventBus.js';
 import { GameState, MAX_LIVES } from './GameState.js';
@@ -79,7 +80,7 @@ export function knownIds() {
 
 /**
  * Game owns the loop and wires systems together through the EventBus.
- * Modes: menu | playing | panel (inspecting / dialogue) | puzzle | inventory | journal | paused | cutscene | transition | gameover | ending
+ * Modes: menu | intro | playing | panel (inspecting / dialogue) | puzzle | inventory | journal | paused | cutscene | transition | gameover | ending
  */
 export class Game {
   constructor(container) {
@@ -91,9 +92,11 @@ export class Game {
     this.clock = new THREE.Clock();
     this.pendingCutscene = false;
     this.cutscene = null;
+    this.intro = null;
     this.panelPuzzle = null;
     this.currentPuzzle = null;
     this.stuck = 0;
+    this._pausedAt = -1e9;
     this._expectUnlock = false;
     this._lockTouched = -1e9;
     this._cutCam = new THREE.PerspectiveCamera();
@@ -288,7 +291,7 @@ export class Game {
   }
 
   _position() {
-    if (!this.player || this.mode === 'menu') return null;
+    if (!this.player || this.mode === 'menu' || this.mode === 'intro') return null;
     const p = this.player.position;
     return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +this.cameraCtl.yaw.toFixed(3) };
   }
@@ -455,7 +458,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement === this.canvas) {
         // A lock that arrives late (requested just before a clickable panel opened) must not swallow the clicks
-        if (!['playing', 'cutscene', 'transition'].includes(this.mode)) this._releasePointer();
+        if (!['playing', 'intro', 'cutscene', 'transition'].includes(this.mode)) this._releasePointer();
         return;
       }
       if (this._expectUnlock || performance.now() - this._lockTouched < 800) {
@@ -465,6 +468,7 @@ export class Game {
       // Lock lost (usually ESC). A panel just closes; normal play pauses. Click the game to re-capture the mouse.
       if (this.mode === 'panel') this.closePanel();
       else if (this.mode === 'playing') this.pause();
+      else if (this.mode === 'intro') this.intro.end();
     });
 
     // ESC when the pointer is not locked (when locked, the browser reports it via pointerlockchange)
@@ -477,7 +481,9 @@ export class Game {
       else if (this.mode === 'inventory') this.closeInventory();
       else if (this.mode === 'journal') this.closeJournal();
       else if (this.mode === 'playing') this.pause();
-      else if (this.mode === 'paused') this.resume();
+      // Some browsers report one ESC twice (mouse released, then the key): it must not pause and resume at once
+      else if (this.mode === 'paused' && performance.now() - this._pausedAt > 300) this.resume();
+      else if (this.mode === 'intro') this.intro.end();
     });
 
     window.addEventListener('beforeunload', () => this.save.flush());
@@ -598,12 +604,20 @@ export class Game {
 
   // ------------------------------------------------------------------ modes
 
-  _requestLock() {
-    if (this.mode !== 'playing') return; // panels and menus are clickable: never capture the mouse there
+  _requestLock(tries = 4) {
+    if (this.mode !== 'playing' && this.mode !== 'intro') return; // panels and menus are clickable: never capture the mouse there
     this._lockTouched = performance.now();
+    clearTimeout(this._lockTimer);
     try {
+      // Browsers refuse to capture the mouse for about a second after ESC: ask again until it works
       const p = this.canvas.requestPointerLock();
-      if (p && p.catch) p.catch(() => {});
+      if (p && p.catch) {
+        p.catch(() => {
+          clearTimeout(this._lockTimer);
+          if (tries > 0) this._lockTimer = setTimeout(() => document.pointerLockElement !== this.canvas && this._requestLock(tries - 1), 450);
+          else if (this.mode === 'playing') this.ui.hud.toast('Click the game to look around with the mouse.', 'info', 5000);
+        });
+      }
     } catch {
       /* pointer lock unavailable: keyboard play still works */
     }
@@ -641,13 +655,37 @@ export class Game {
     this.save.captureCheckpoint();
     this.save.flush();
     this._refreshHud();
-    this._enterPlay();
-    setTimeout(
-      () =>
-        this.mode !== 'menu' &&
-        this._nova('Welcome, Subject 07. Four items in this room need your attention. Press H for guidance.', 7000),
-      900,
-    );
+    this._playIntro();
+  }
+
+  /** How the player got here, up to the first steps out of the pod. Then the player takes over, exactly where it ends. */
+  _playIntro() {
+    this.ui.showStart(false);
+    this.ui.hud.setVisible(false);
+    this.input.clear();
+    this.mode = 'intro';
+    this._requestLock();
+    this.intro = new Intro({
+      ui: this.ui,
+      voice: this.voice,
+      sfx: this.sfx,
+      env: this.env,
+      player: this.player,
+      model: this.model,
+      room: this.room,
+      camera: this.camera,
+      setFade: (v) => (this.fadeEl.style.opacity = String(v)),
+      onEnd: () => {
+        this.intro = null;
+        this.cameraCtl.yaw = HANDOVER.yaw;
+        this.cameraCtl.pitch = 0;
+        this._enterPlay(document.pointerLockElement !== this.canvas);
+        this._nova('Welcome, Subject 07. Four items in this room need your attention. Press H for guidance.', 7000);
+        this.save.scheduleSave();
+      },
+    });
+    this.cameraCtl.yaw = HANDOVER.yaw;
+    this.cameraCtl.pitch = 0;
   }
 
   /** @returns {boolean} true if a saved game was loaded */
@@ -803,6 +841,7 @@ export class Game {
 
   pause() {
     this.mode = 'paused';
+    this._pausedAt = performance.now();
     this.voice.stop();
     this.input.clear();
     this.ui.hud.setPrompt(null);
@@ -812,7 +851,7 @@ export class Game {
 
   resume() {
     this.ui.showPause(false);
-    this.ui.showSettings(false);
+    this.ui.el.settings.classList.add('hidden'); // not showSettings(false): that goes back to the pause screen
     this.ui.showStart(false);
     this.input.clear();
     this.mode = 'playing';
@@ -1125,7 +1164,10 @@ export class Game {
       this.ui.hud.toast(this.settings.muted ? 'Sound muted' : 'Sound on', 'info', 1800);
     }
 
-    if (this.mode === 'playing') {
+    if (this.mode === 'intro') {
+      if (pressed('Space') || pressed('Enter')) this.intro.end();
+      else this.intro.update(dt);
+    } else if (this.mode === 'playing') {
       const axis = this.input.axis;
       this.player.grip = this.punish.is('tilt') ? ICE : GRIP; // vertigo: the floor turns to ice
       if (this.punish.is('steer')) {
@@ -1192,8 +1234,9 @@ export class Game {
     this._roll += ((this.punish.is('tilt') ? 0.15 * Math.sin(this.punish.left * 1.3) : 0) - this._roll) * (1 - Math.exp(-3 * dt));
     if (Math.abs(this._roll) > 0.0005) this.camera.rotateZ(this._roll);
     if (this.cutscene) this._blendCutsceneCamera();
+    this.intro?.film();
     // Hide the avatar when the camera is squeezed against a wall so it never clips into the head.
-    this.model.root.visible = this.cameraCtl.currentDistance > 0.7;
+    this.model.root.visible = !!this.intro || this.cameraCtl.currentDistance > 0.7;
     this.env.update(t, dt, this.player.position);
     this.input.endFrame();
   }
@@ -1214,7 +1257,7 @@ export class Game {
   /** The figure behind the glass. The first clear look at it is what lets the player ask NOVA about it. */
   _stepShadow(dt) {
     const shadow = this.room.shadow;
-    if (!shadow || this.mode === 'menu' || this.mode === 'paused') return;
+    if (!shadow || ['menu', 'paused', 'intro'].includes(this.mode)) return;
     if (this.punish.active === 'blackout') shadow.vanish(3); // she is not behind the glass now
     shadow.update(dt, this.player.position);
     // Staring at her for too long: NOVA notices. Not while a punishment is already running.
