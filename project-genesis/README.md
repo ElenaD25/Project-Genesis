@@ -119,6 +119,7 @@ subjects or the figure draw from the harsher list, and so does looking for the f
 A new one replaces the old one. Lives and progress are never touched.
 **The shadow** (`src/world/GlassShadow.js`): a figure follows the player behind the glass in the Reception and Observation
 rooms, in short irregular glimpses, and is gone when the player comes close. Once seen, NOVA can be asked about it, and denies it every time.
+While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
 answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.

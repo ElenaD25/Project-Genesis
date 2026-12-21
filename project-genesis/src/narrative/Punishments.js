@@ -13,7 +13,7 @@ export const DURATION = 30; // seconds, unless a punishment sets its own `second
 export const PUNISHMENTS = {
   steer: { label: 'DISORIENTED', line: 'Your sense of direction is a privilege, Subject 07.' },
   lives: { label: 'LIVES SEIZED', line: 'I decide how many chances you have left. Remember that.' },
-  blackout: { label: 'POWER OFF', line: 'You wanted to see more. Now see nothing.', seconds: 15 }, // and she stands behind the player
+  blackout: { label: 'POWER OFF', line: 'You wanted to see more. Now see nothing.', seconds: 15 }, // and for a moment she stands behind the player
   // `holds`: the player cannot move while it lasts. Pulsed ones come and go, so the game stays playable: on for the first `on` of every `every` seconds
   stare: { label: 'WATCHED', line: 'Look at me, Subject 07. Not at the others. At me.', seconds: 10, holds: true },
   freeze: { label: 'SEIZURES', line: 'Your body obeys me too. Stop.', pulse: { on: 1.5, every: 6 } },

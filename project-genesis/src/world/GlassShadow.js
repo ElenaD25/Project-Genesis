@@ -165,37 +165,44 @@ export class GlassShadow {
   }
 }
 
-/** The same figure, out of the glass: while the power is off she stands right behind the player and turns with them. */
+export const APPEARS = [4, 8]; // seconds of darkness before she is suddenly there
+export const STAYS = 3; // seconds she stands there
+
+/** The same figure, out of the glass: once while the power is off she is suddenly right behind the player, then gone again. */
 export class FigureBehind {
   constructor(scene) {
-    // Not tone mapped: she keeps her pale haze when the exposure drops to nothing
-    const mat = new THREE.MeshBasicMaterial({ map: figureTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), mat);
-    this.mesh.visible = false;
-    scene.add(this.mesh);
-    this.on = false;
-    this.alpha = 0;
-    this.t = 0;
+    this.mesh = null;
+    if (scene) {
+      // Not tone mapped: she keeps her pale haze when the exposure drops to nothing
+      const mat = new THREE.MeshBasicMaterial({ map: figureTexture(), transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+      this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), mat);
+      this.mesh.visible = false;
+      scene.add(this.mesh);
+    }
+    this.here = false;
     this.delay = 0;
+    this.left = 0;
   }
 
   show(on) {
-    this.on = on;
-    this.delay = 1.2; // first the dark, then her
+    this.delay = APPEARS[0] + Math.random() * (APPEARS[1] - APPEARS[0]); // first the dark, then her
+    this.left = on ? STAYS : 0;
   }
 
   update(dt, player, facing, camera) {
-    this.t += dt;
-    this.delay -= dt;
+    if (this.delay > 0) this.delay -= dt;
+    else if (this.left > 0) this.left -= dt;
+    const was = this.here;
+    this.here = this.delay <= 0 && this.left > 0; // no fading: there, and then not
     const m = this.mesh;
+    if (!m) return;
+    m.visible = this.here;
+    if (!this.here) return;
     // Half a step to the side of the player's back, so the player's own body does not hide her
     const x = player.x - Math.sin(facing) * 0.45 - Math.cos(facing) * 0.75;
     const z = player.z - Math.cos(facing) * 0.45 + Math.sin(facing) * 0.75;
-    const k = this.alpha === 0 ? 1 : 1 - Math.exp(-4 * dt); // she follows a moment late
+    const k = was ? 1 - Math.exp(-4 * dt) : 1; // she follows a moment late
     m.position.set(m.position.x + (x - m.position.x) * k, HEIGHT / 2 + 0.03, m.position.z + (z - m.position.z) * k);
-    this.alpha = clamp(this.alpha + (this.on && this.delay <= 0 ? dt * 0.8 : -dt * 3), 0, 1);
-    m.visible = this.alpha > 0;
-    m.material.opacity = this.alpha * (0.8 + 0.12 * Math.sin(this.t * 1.9));
     m.rotation.y = Math.atan2(camera.x - m.position.x, camera.z - m.position.z);
   }
 }

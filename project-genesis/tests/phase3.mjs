@@ -14,7 +14,7 @@ import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
 import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
 import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf } from '../src/narrative/Punishments.js';
 import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
-import { GlassShadow } from '../src/world/GlassShadow.js';
+import { GlassShadow, FigureBehind, APPEARS, STAYS } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
@@ -350,6 +350,20 @@ const SOL = {
   sh.vanish(3);
   run(1, { x: -7.5, z: 0 });
   check('it can disappear for a while', before > 0.9 && sh.alpha === 0);
+
+  // Out of the glass while the power is off
+  const fb = new FigureBehind();
+  const visible = (sec) => { let n = 0; for (let i = 0; i < sec * 60; i++) { fb.update(1 / 60, { x: 0, z: 0 }, 0, { x: 0, z: 5 }); if (fb.here) n++; } return n / 60; };
+  fb.show(true);
+  check('in the dark she is not there at first', visible(APPEARS[0] - 0.1) === 0);
+  const there = visible(PUNISHMENTS.blackout.seconds - APPEARS[0]);
+  check('then she stands behind the player for 3 seconds, once', STAYS === 3 && Math.abs(there - 3) < 0.05 && !fb.here, `${there.toFixed(2)} s`);
+  check('she always has her 3 seconds before the power is back', APPEARS[1] + STAYS < PUNISHMENTS.blackout.seconds);
+  fb.show(true);
+  visible(APPEARS[1] + 0.5);
+  const wasHere = fb.here;
+  fb.show(false);
+  check('she is gone when the power comes back', wasHere && visible(12) === 0);
 
   // NOVA's voice, with a fake synthesizer
   const said = [];
