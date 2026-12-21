@@ -92,6 +92,16 @@ export class HUD {
     );
   }
 
+  /** The running punishment and the time it has left; null hides it. */
+  setPenalty(label, seconds = 0, total = 1) {
+    const el = document.getElementById('penalty');
+    el.classList.toggle('hidden', !label);
+    if (!label) return;
+    document.getElementById('penalty-name').textContent = label;
+    document.getElementById('penalty-time').textContent = `${Math.ceil(seconds)}s`;
+    document.getElementById('penalty-bar').style.transform = `scaleX(${Math.max(0, seconds / total)})`;
+  }
+
   setBadges({ items, unread }) {
     this.invBadge.textContent = `INVENTORY${items ? ` (${items})` : ''}`;
     this.jrBadge.textContent = `JOURNAL${unread ? ` (${unread} new)` : ''}`;

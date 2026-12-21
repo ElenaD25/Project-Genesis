@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ROOMS } from '../data/rooms.js';
 import { buildColliders, buildInteractables, corridorBounds, doorBounds, exitBounds, WALL_VISUAL } from './RoomLogic.js';
 import { DoorController } from './DoorController.js';
+import { GlassShadow } from './GlassShadow.js';
 
 function makeGridTexture() {
   const c = document.createElement('canvas');
@@ -62,6 +63,7 @@ export class RoomManager {
     this.tweens = [];
     this.door = null;
     this.exitDoor = null;
+    this.shadow = null;
     this.data = null;
   }
 
@@ -167,6 +169,11 @@ export class RoomManager {
       mesh.userData.baseIntensity = mat.emissiveIntensity;
       group.add(mesh);
       this.props.set(p.id, mesh);
+    }
+
+    if (data.shadow) {
+      const { glass, ...opts } = data.shadow;
+      this.shadow = new GlassShadow({ glass: data.props.find((p) => p.id === glass), ...opts }).addTo(group);
     }
 
     this.colliders = buildColliders(data);
@@ -334,6 +341,7 @@ export class RoomManager {
     this.tweens = [];
     this.door = null;
     this.exitDoor = null;
+    this.shadow = null;
     this.group = null;
   }
 

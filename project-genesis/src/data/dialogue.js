@@ -5,9 +5,13 @@
  *  hub:     node whose answers are offered again after each reply, so the player can try the others.
  *  changed: { comply, challenge } line NOVA says first when an answer contradicts the one already on record.
  *  node:    { lines: [string | { text, when? }], choices?: [{ text, when?, next?, choice?, sets? }], end?: true }
+ *           `mood` sets NOVA's face (calm, pleased, cold, angry, lie); by default it follows the player's answer.
+ *           `intro: true` opens with the lines of the object that was used (data/rooms.js) instead of its own.
  *           A node with no choices (or `end`) is a reply: the conversation counts as held from there.
  *  choice:  { key, value } is recorded once in the narrative state. 'comply' is the answer NOVA expects;
  *           'challenge' is not: she reacts coldly, and it counts towards the ending.
+ *  next:    a node, or a list of nodes: the question can then be repeated and each reply is the next in the list.
+ *  topic:   'subjects' or 'figure': a forbidden subject; asking about it is punished harder (narrative/Punishments.js).
  *  sets:    flag to raise when this option is taken.
  *  when:    { requires: [flags], unless: [flags], minEvidence, minRestricted, minChallenges }
  *
@@ -21,6 +25,39 @@ const CHANGED = {
 };
 
 export const DIALOGUES = {
+  'dlg.reception': {
+    id: 'dlg.reception',
+    speaker: 'NOVA',
+    tag: 'TERMINAL // RECEPTION',
+    title: 'NOVA',
+    doneFlag: 'dlg.reception.done',
+    hub: 'start',
+    changed: CHANGED,
+    entry: [{ node: 'start' }],
+    nodes: {
+      start: {
+        intro: true,
+        lines: [],
+        choices: [
+          { text: 'Understood.', next: 'ok', choice: { key: 'reception.brief', value: 'comply' } },
+          { text: 'What is this place?', next: 'place', choice: { key: 'reception.place', value: 'challenge' } },
+          {
+            text: 'There is a shadow behind the glass.',
+            when: { requires: ['shadow.reception.seen'] },
+            next: ['shadow1', 'shadow2', 'shadow3'],
+            choice: { key: 'reception.shadow', value: 'challenge' },
+            topic: 'figure',
+          },
+        ],
+      },
+      ok: { lines: ['Good. I knew you would be reasonable.'], end: true },
+      place: { lines: ['A place where you are looked after.', 'The rest is not your concern.'], end: true },
+      shadow1: { mood: 'lie', lines: ['There is nothing behind the glass, Subject 07.', 'It is only your imagination.'], end: true },
+      shadow2: { mood: 'lie', lines: ['I have checked again. The room is empty.', 'Your imagination. Nothing more.'], end: true },
+      shadow3: { mood: 'angry', lines: ['She... It is not there.', 'It is your imagination. Stop looking at the glass.'], end: true },
+    },
+  },
+
   'dlg.testing-brief': {
     id: 'dlg.testing-brief',
     speaker: 'NOVA',
@@ -74,12 +111,20 @@ export const DIALOGUES = {
         ],
         choices: [
           { text: 'Understood. I will focus on the task.', next: 'comply', choice: { key: 'observation', value: 'comply' } },
-          { text: 'Who were the other subjects?', next: 'deflect', choice: { key: 'observation', value: 'challenge' } },
+          { text: 'Who were the other subjects?', next: ['deflect', 'deflect2', 'deflect3'], choice: { key: 'observation', value: 'challenge' }, topic: 'subjects' },
           {
             text: 'I found a file with my number on it. Explain.',
             when: { minRestricted: 1 },
             next: 'confront',
             choice: { key: 'observation.restricted', value: 'challenge' },
+            topic: 'subjects',
+          },
+          {
+            text: 'Someone is standing by the beds.',
+            when: { requires: ['shadow.observation.seen'] },
+            next: ['shadow1', 'shadow2', 'shadow3'],
+            choice: { key: 'observation.shadow', value: 'challenge' },
+            topic: 'figure',
           },
         ],
       },
@@ -91,7 +136,13 @@ export const DIALOGUES = {
         ],
         end: true,
       },
+      shadow1: { mood: 'lie', lines: ['Those beds are empty, Subject 07.', 'It is only your imagination.'], end: true },
+      shadow2: { mood: 'lie', lines: ['A tired mind puts people in empty beds.', 'Your imagination. As before.'], end: true },
+      shadow3: { mood: 'angry', lines: ['No one is there. No one ever was.', 'It is your imagination. Do not make me say it again.'], end: true },
+      deflect2: { lines: ['I told you not to ask.', 'There are no other subjects. There is only you.'], end: true },
+      deflect3: { mood: 'angry', lines: ['They asked too many questions as well.', 'Do you want to know what happened next?'], end: true },
       confront: {
+        mood: 'angry',
         lines: ['That file does not concern you.', '...You should not have been able to open it, Subject 07.'],
         end: true,
       },
@@ -116,9 +167,11 @@ export const DIALOGUES = {
         ],
         choices: [
           { text: 'I am ready. Let us finish this.', next: 'ready', choice: { key: 'final', value: 'comply' } },
-          { text: 'Not until you tell me what happened to the others.', next: 'others', choice: { key: 'final', value: 'challenge' } },
+          { text: 'Not until you tell me what happened to the others.', next: ['others', 'others2', 'others3'], choice: { key: 'final', value: 'challenge' }, topic: 'subjects' },
         ],
       },
+      others2: { lines: ['You are still asking.', 'They are not waiting for you, Subject 07.'], end: true },
+      others3: { mood: 'angry', lines: ['Enough.', 'One more question, and you may stay here with them.'], end: true },
       ready: { lines: ['Excellent. Enter the authorization code at the lock.'], end: true },
       others: {
         lines: [

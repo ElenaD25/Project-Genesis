@@ -32,6 +32,16 @@ import { PUZZLES } from '../data/puzzles.js';
 import { LEVEL } from '../data/level.js';
 import { DIALOGUES } from '../data/dialogue.js';
 import { NovaVoice } from '../audio/NovaVoice.js';
+import { FigureBehind } from '../world/GlassShadow.js';
+import { GRIP, ICE } from '../player/PlayerController.js';
+import { Punishments, PUNISHMENTS, secondsOf } from '../narrative/Punishments.js';
+
+/** What NOVA says when she catches the player looking for the woman in the glass. */
+const CAUGHT = [
+  'I saw you looking. There is no one there.',
+  'Still looking for her? She does not exist.',
+  'You keep checking the glass. I keep checking you.',
+];
 import { ENDINGS } from '../data/endings.js';
 import { Sfx } from '../audio/Sfx.js';
 import { UIManager } from '../ui/UIManager.js';
@@ -88,6 +98,8 @@ export class Game {
     this._lockTouched = -1e9;
     this._cutCam = new THREE.PerspectiveCamera();
     this._posTimer = 0;
+    this._roll = 0; // camera tilt (a punishment)
+    this._caught = 0; // times NOVA caught the player looking for the figure
     this._returnMode = 'playing';
     this.transition = null;
     this.fadeEl = document.getElementById('fade');
@@ -155,6 +167,7 @@ export class Game {
     this.rooms = new RoomManager(this.scene, this.bus);
     this.model = new CharacterModel();
     this.scene.add(this.model.root);
+    this.behind = new FigureBehind(this.scene);
     this.player = null;
     this.cameraCtl = null;
     this.interaction = null;
@@ -175,7 +188,36 @@ export class Game {
       onPanelAction: () => this.beginPanelPuzzle(),
       onChoice: (i) => this.chooseDialogue(i),
     });
+    const listVoices = () => this.ui.setVoices(this.voice.voiceNames(), this.settings.voiceName);
+    listVoices();
+    globalThis.speechSynthesis?.addEventListener?.('voiceschanged', listVoices); // Chrome loads them late
     this.ui.setSettings(this.settings);
+    this.punish = new Punishments({
+      say: (line) => {
+        this._nova(line, 4500);
+        this.ui.glitch();
+        this.sfx.glitch();
+      },
+      on: {
+        stare: (on) => this.ui.stare(on),
+        vision: (on) => this.ui.blur(on),
+        blackout: (on) => {
+          this.env.setPower(on ? 0 : 1);
+          // The exposure hides the whole room; only the player stays faintly lit, with her behind them
+          this.model.root.traverse((o) => {
+            if (!o.material) return;
+            o.material.toneMapped = !on;
+            o.material.needsUpdate = true;
+          });
+          this.behind.show(on);
+        },
+        // Only the display: the real number of lives never changes
+        lives: (on) => {
+          this.ui.hud.setLives(on ? Math.min(1, this.state.lives) : this.state.lives, MAX_LIVES);
+          this.ui.hud.lives.classList.toggle('seized', on);
+        },
+      },
+    });
     this.puzzleUI = new PuzzleUI({
       root: this.ui.el.puzzle,
       submit: (answer) => this.puzzles.submit(this.currentPuzzle.id, answer),
@@ -374,7 +416,7 @@ export class Game {
     this.bus.on('puzzle:wrong', () => this.sfx.error());
     this.bus.on('puzzle:forgiven', () => this._nova('The first mistake is free. No life was lost.'));
     this.bus.on('lives:changed', ({ lives, delta }) => {
-      hud.setLives(lives, MAX_LIVES);
+      hud.setLives(this.punish.is('lives') ? Math.min(1, lives) : lives, MAX_LIVES);
       if (delta < 0) hud.toast(`Lives remaining: ${lives}`, 'info', 3500);
     });
     this.bus.on('lives:depleted', () => this._gameOver());
@@ -484,7 +526,7 @@ export class Game {
     // 4. A conversation behind this object?
     this.panelPuzzle = null;
     if (def.dialogue) {
-      const view = this.dialog.begin(def.dialogue);
+      const view = this.dialog.begin(def.dialogue, { intro: content.lines });
       if (view) {
         this._showDialogue(view);
         this.sfx.interact();
@@ -519,7 +561,9 @@ export class Game {
 
   /** NOVA reads the open panel aloud; the line being spoken is highlighted. */
   _speakPanel(lines, tone = 'calm') {
+    this.sfx.nova();
     this.voice.converse(lines, { tone, onLine: (i) => this.ui.setSpeaking(i) });
+    if (!this.voice.active) this.ui.face.mime(lines.join(' ').length * 0.045);
   }
 
   _showDialogue(view) {
@@ -530,6 +574,7 @@ export class Game {
       choices: view.ended ? view.followUps : view.choices,
       choicesLabel: view.followUps.length ? 'Try another answer' : null,
       reaction: view.reaction,
+      mood: view.mood,
       novaLines: true,
     });
     this._speakPanel(view.lines, view.reaction === 'unexpected' ? 'cold' : 'calm');
@@ -542,8 +587,12 @@ export class Game {
     const view = this.dialog.choose(index);
     if (view) {
       this._showDialogue(view);
-      if (view.reaction === 'unexpected') this.sfx.error();
-      else this.sfx.blip();
+      if (view.reaction === 'unexpected') {
+        this.sfx.glitch();
+        this.ui.glitch();
+        this.punish.strike(view.topic); // begins when the panel is closed
+        if (view.mood === 'lie' || view.mood === 'angry') this.room.shadow?.vanish(8); // "there is nothing there"
+      } else this.sfx.blip();
     }
   }
 
@@ -633,7 +682,8 @@ export class Game {
     this.panelPuzzle = null;
     this.stuck = 0;
     this.transition = null;
-    this.dialog.close();
+    this.dialog.reset();
+    this.punish.reset();
     if (this.fadeEl) this.fadeEl.style.opacity = '0';
     this.ui.hud.setLetterbox(false);
     for (const k of ['panel', 'puzzle', 'inventory', 'journal', 'gameover', 'ending', 'pause']) {
@@ -711,6 +761,7 @@ export class Game {
 
   goToMenu() {
     this.voice.stop();
+    this.punish.reset();
     this.save.flush();
     this._closeOverlays();
     this.ui.showPause(false);
@@ -740,10 +791,12 @@ export class Game {
   }
 
   applySettings(s) {
+    const newVoice = s.voiceName !== undefined && s.voiceName !== this.settings.voiceName;
     this.settings = { ...this.settings, ...s };
     this.sfx.setVolume(this.settings.volume);
     this.sfx.setMuted(this.settings.muted);
     this.voice.configure(this.settings);
+    if (newVoice) this.voice.converse(['I am NOVA. I will be your voice of reason.']); // let the player hear it
     this.save.saveSettings(this.settings);
     this.hints.reset();
   }
@@ -1073,7 +1126,19 @@ export class Game {
     }
 
     if (this.mode === 'playing') {
-      this.player.update(dt, this.input.axis, this.cameraCtl.yaw);
+      const axis = this.input.axis;
+      this.player.grip = this.punish.is('tilt') ? ICE : GRIP; // vertigo: the floor turns to ice
+      if (this.punish.is('steer')) {
+        axis.forward *= -1;
+        axis.strafe *= -1;
+      }
+      const pace = this.punish.holding ? 0 : this.punish.is('slow') ? 0.35 : 1;
+      if (pace < 1) {
+        axis.forward *= pace;
+        axis.strafe *= pace;
+        axis.run = false;
+      }
+      this.player.update(dt, axis, this.cameraCtl.yaw);
       this.interaction.update(t, this.player.position);
       if (pressed('KeyE')) this.interaction.activate();
       if (pressed('KeyH')) this.hints.request();
@@ -1088,11 +1153,12 @@ export class Game {
         this.save.scheduleSave(); // keeps the saved position fresh
       }
     } else if (this.mode === 'panel') {
+      this.player.grip = GRIP; // no sliding away behind an open panel
       this.player.update(dt, idle, this.cameraCtl.yaw);
       if (pressed('KeyE')) this.closePanel();
       else if (pressed('KeyF')) this.beginPanelPuzzle();
       else if (this.dialog.active || this.leaveOffer) {
-        for (let i = 0; i < 3; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
+        for (let i = 0; i < 4; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
       }
     } else if (this.mode === 'transition') {
       this._stepTransition(dt);
@@ -1113,13 +1179,56 @@ export class Game {
       this._stepCutscene(dt);
     }
 
+    // A punishment begins only once every panel is closed, but its time keeps running behind one
+    if (['playing', 'panel', 'puzzle', 'inventory', 'journal'].includes(this.mode)) this.punish.update(dt, this.mode === 'playing' && !this.pendingCutscene);
+    this.ui.hud.setPenalty(this.punish.active ? PUNISHMENTS[this.punish.active].label : null, this.punish.left, this.punish.active ? secondsOf(this.punish.active) : 1);
     this.room.update(dt);
+    this._stepShadow(dt);
     this.cameraCtl.update(dt, this.player.position);
+    this._shake(t);
+    // The exposure falls with the power, so glowing strips and screens go dark as well
+    this.renderer.toneMappingExposure = 1.1 * this.env.power;
+    this.behind.update(dt, this.player.position, this.player.facing, this.camera.position);
+    this._roll += ((this.punish.is('tilt') ? 0.15 * Math.sin(this.punish.left * 1.3) : 0) - this._roll) * (1 - Math.exp(-3 * dt));
+    if (Math.abs(this._roll) > 0.0005) this.camera.rotateZ(this._roll);
     if (this.cutscene) this._blendCutsceneCamera();
     // Hide the avatar when the camera is squeezed against a wall so it never clips into the head.
     this.model.root.visible = this.cameraCtl.currentDistance > 0.7;
     this.env.update(t, dt, this.player.position);
     this.input.endFrame();
+  }
+
+  /** Seizures: the character trembles for as long as they last, violently while one holds the player still. */
+  _shake(t) {
+    const root = this.model.root;
+    const on = this.punish.active === 'freeze';
+    if (!on && !this._shaking) return;
+    this._shaking = on;
+    const k = !on ? 0 : this.punish.lit ? 1 : 0.3;
+    const p = this.player.position;
+    root.position.set(p.x + 0.05 * k * Math.sin(t * 83), p.y + 0.015 * k * Math.abs(Math.sin(t * 61)), p.z + 0.05 * k * Math.sin(t * 71 + 1));
+    root.rotation.z = 0.06 * k * Math.sin(t * 67);
+    root.rotation.x = 0.045 * k * Math.sin(t * 59 + 2);
+  }
+
+  /** The figure behind the glass. The first clear look at it is what lets the player ask NOVA about it. */
+  _stepShadow(dt) {
+    const shadow = this.room.shadow;
+    if (!shadow || this.mode === 'menu' || this.mode === 'paused') return;
+    if (this.punish.active === 'blackout') shadow.vanish(3); // she is not behind the glass now
+    shadow.update(dt, this.player.position);
+    // Staring at her for too long: NOVA notices. Not while a punishment is already running.
+    if (this.mode === 'playing' && !this.punish.active && !this.punish.waiting) {
+      if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
+        this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
+        shadow.vanish(8);
+      }
+    } else shadow.watched = 0;
+    const flag = `shadow.${this.room.data.id}.seen`;
+    if (shadow.seen && this.mode === 'playing' && !this.state.getFlag(flag)) {
+      this.state.setFlag(flag, true);
+      this.ui.hud.toast('Was someone standing behind the glass? NOVA might know.', 'info', 6000);
+    }
   }
 
   /** Snapshot used by automated tests. */

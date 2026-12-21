@@ -92,6 +92,18 @@ export class Sfx {
     [0, 0.25, 0.5, 0.75].forEach((w) => this._tone(1800, 0.03, { type: 'square', gain: 0.12, when: w }));
   }
 
+  /** NOVA starts to speak: two very short, quiet data ticks. */
+  nova() {
+    this._tone(1480, 0.04, { type: 'sine', gain: 0.22 });
+    this._tone(2220, 0.05, { type: 'sine', gain: 0.16, when: 0.05 });
+  }
+
+  /** NOVA's displeasure: a burst of digital static over a falling tone. */
+  glitch() {
+    [310, 95, 540, 130, 220].forEach((f, i) => this._tone(f, 0.05, { type: 'square', gain: 0.22, when: i * 0.055 }));
+    this._tone(160, 0.6, { type: 'sawtooth', gain: 0.3, when: 0.2, slideTo: 45 });
+  }
+
   door() {
     this._tone(90, 1.6, { type: 'sawtooth', gain: 0.35, slideTo: 200 });
     this._tone(300, 1.4, { type: 'sine', gain: 0.25, when: 0.2, slideTo: 600 });

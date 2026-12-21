@@ -11,7 +11,10 @@ import { InventoryManager } from '../src/inventory/InventoryManager.js';
 import { JournalManager } from '../src/investigation/JournalManager.js';
 import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
 import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
-import { NovaVoice } from '../src/audio/NovaVoice.js';
+import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
+import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf } from '../src/narrative/Punishments.js';
+import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
+import { GlassShadow } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
@@ -106,6 +109,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     settable.add(`corridor.${r}.entered`);
     settable.add(`room.${r}.exited`);
     settable.add(`room.${r}.solved`);
+    if (ROOMS[r].shadow) settable.add(`shadow.${r}.seen`);
     for (const g of OBJECTIVE_SETS[r].groups) if (g.completeFlag) settable.add(g.completeFlag);
   }
   settable.add('exit.unlocked');
@@ -123,7 +127,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
   const dlgReq = Object.values(DIALOGUES).flatMap((d) => [...d.entry, ...Object.values(d.nodes).flatMap((n) => n.choices ?? [])]).flatMap((x) => x.when?.requires ?? []);
   check('dialogue conditions only use settable flags', dlgReq.every((f) => settable.has(f)));
   check('dialogue nodes all resolve', Object.values(DIALOGUES).every((d) =>
-    d.entry.every((e) => d.nodes[e.node]) && Object.values(d.nodes).every((n) => (n.choices ?? []).every((c) => d.nodes[c.next]))));
+    d.entry.every((e) => d.nodes[e.node]) && Object.values(d.nodes).every((n) => (n.choices ?? []).every((c) => [].concat(c.next).every((x) => d.nodes[x])))));
   check('both endings carry the required text and a chapter-2 teaser',
     ENDINGS.A.lines.includes('Congratulations, Subject 07. Your performance exceeded expectations.') &&
     ENDINGS.B.lines.includes('NOVA: Subject 07... you were not supposed to remember.') && ENDINGS.A.teaser.includes('CHAPTER 2') && ENDINGS.B.teaser.includes('CHAPTER 2'));
@@ -241,6 +245,112 @@ const SOL = {
   check('with every answer heard, nothing more is offered', r.followUps.length === 0);
   check('the answers can be heard again when reopening the conversation', w4.dialog.begin('dlg.testing-brief').followUps.length === 2);
 
+  // The shadow question: only after seeing it, repeatable, always denied
+  for (const [dlg, room] of [['dlg.reception', 'reception'], ['dlg.observation-intercom', 'observation']]) {
+    const ws = world();
+    const isShadow = (c) => /shadow|beds/.test(c.text);
+    check(`${room}: the shadow cannot be asked about before it is seen`, !ws.dialog.begin(dlg, { intro: ['Hi.'] }).choices.some(isShadow));
+    ws.state.setFlag(`shadow.${room}.seen`);
+    let q = ws.dialog.begin(dlg, { intro: ['Hi.'] });
+    const replies = [];
+    for (let i = 0; i < 3; i++) {
+      q = ws.dialog.choose((q.ended ? q.followUps : q.choices).find(isShadow).index);
+      replies.push(q.lines.join(' '));
+    }
+    check(`${room}: NOVA denies the shadow three different ways, always "imagination"`, new Set(replies).size === 3 && replies.every((x) => /imagination/i.test(x)));
+    check(`${room}: she lies first and loses her temper last`, q.mood === 'angry' && q.followUps.find(isShadow).asked);
+  }
+  check('an object can supply the opening lines', world().dialog.begin('dlg.reception', { intro: ['Hi.'] }).lines.join() === 'Hi.');
+
+  // Punishments: exactly one per conversation, for a limited time, always undone
+  const log = [];
+  const pun = new Punishments({ on: Object.fromEntries(Object.keys(PUNISHMENTS).map((k) => [k, (v) => log.push(`${k}:${v}`)])) });
+  const pass = (sec, can = true) => { for (let i = 0; i < sec * 10; i++) pun.update(0.1, can); };
+  pass(5);
+  check('no punishment without a reason', log.length === 0 && !pun.active);
+  pun.strike(); pun.strike('subjects'); pun.strike('subjects'); pun.strike('figure');
+  pass(30, false);
+  check('nothing happens while the conversation is still open', !pun.active);
+  pass(1);
+  check('many questions in one conversation bring one punishment, from the harsh list', HARSH.includes(pun.active) && !pun.waiting);
+  const first = pun.active;
+  pass(secondsOf(first) - 2);
+  check('it is still running just before its time is up', pun.active === first);
+  pass(3);
+  check('it ends on time and no second one follows', !pun.active && (pass(30), !pun.active) && DURATION === 30);
+  check('watched lasts 10 seconds, the power is off for 15', secondsOf('stare') === 10 && secondsOf('blackout') === 15);
+  check('everything it switched on is switched off again', log.filter((l) => l.endsWith('true')).length === log.filter((l) => l.endsWith('false')).length);
+  pun.strike(); pass(5);
+  check('an ordinary question brings a mild one', MILD.includes(pun.active));
+  pun.strike('figure', { line: 'x' }); pass(1);
+  check('a new one replaces the one running, they never add up', HARSH.includes(pun.active) && pun.active !== first && pun.left > 28);
+  pun.reset();
+  check('a reset undoes a running punishment', !pun.active && log.at(-1).endsWith('false'));
+  pun.waiting = null; pun.given.harsh = HARSH.indexOf('freeze'); pun.strike('figure'); pun.update(0);
+  let held = 0;
+  for (let i = 0; i < 299; i++) { pun.update(0.1); if (pun.is('freeze')) held++; }
+  check('the freeze comes in short seizures, so the player can still move', held > 50 && held < 100, `held ${(held / 10).toFixed(0)}s of 30s`);
+  const slide = (grip) => {
+    const w = new Walker({ model: { root: { position: { copy() {} }, rotation: {} }, update() {} }, colliders: [], spawn: { x: 0, z: 0 } });
+    w.grip = grip;
+    for (let i = 0; i < 180; i++) w.update(1 / 60, { forward: 1, strafe: 0, run: false }, 0);
+    const z = w.position.z;
+    for (let i = 0; i < 240; i++) w.update(1 / 60, { forward: 0, strafe: 0, run: false }, 0);
+    return z - w.position.z;
+  };
+  check('on ice the player slides on for metres after letting go', slide(GRIP) < 0.4 && slide(ICE) > 2.5, `${slide(GRIP).toFixed(2)} m / ${slide(ICE).toFixed(2)} m`);
+  pun.reset(); pun.strike('figure'); pun.update(0);
+  check('while NOVA watches, the player is held the whole time', pun.active === 'stare' && [...Array(99)].every(() => (pun.update(0.1), pun.holding)));
+  check('questions about the subjects and the figure are the forbidden ones', (() => {
+    const w5 = world();
+    w5.dialog.begin('dlg.observation-intercom');
+    const a = w5.dialog.choose(1);
+    const b = w5.dialog.choose(1);
+    return a.topic === 'subjects' && b.topic === 'subjects' && a.lines[0] !== b.lines[0] && w5.dialog.choose(0).topic === null;
+  })());
+
+  // The figure behind the glass
+  const glassProp = ROOMS.reception.props.find((p) => p.id === ROOMS.reception.shadow.glass);
+  const sh = new GlassShadow({ glass: glassProp });
+  const run = (sec, p) => { for (let i = 0; i < sec * 60; i++) sh.update(1 / 60, p); };
+  run(1, { x: 8, z: 7 });
+  check('the shadow is hidden while the player is far away', sh.alpha === 0 && !sh.seen);
+  let changes = 0;
+  let shown = 0;
+  for (let i = 0, was = false; i < 60 * 60; i++) {
+    sh.update(1 / 60, { x: -2, z: 1 });
+    const is = sh.alpha > 0.5;
+    if (is !== was) changes++;
+    if (is) shown++;
+    was = is;
+  }
+  check('it comes and goes in short glimpses', changes >= 8 && shown / 3600 > 0.15 && shown / 3600 < 0.65, `${changes} changes, visible ${Math.round(shown / 36)}%`);
+  check('it follows the player along the glass and gets noticed', sh.seen && Math.abs(sh.z - (1 - 1.2)) < 0.1);
+  run(5, { x: -2, z: 7 });
+  check('it never leaves the glass', sh.z <= sh.maxZ + 1e-6);
+  run(4, { x: -6.5, z: 0 });
+  check('it changes sides so it is always behind the glass', sh.side === -1);
+  let peak = 0;
+  for (let i = 0; i < 40 * 60; i++) { sh.update(1 / 60, { x: -5.3, z: 0 }); if (i > 60) peak = Math.max(peak, sh.alpha); }
+  check('it is never there when the player walks right up to the glass', peak < 0.1, `peak ${peak.toFixed(2)}`);
+  // Looking for her for three seconds gets the player caught
+  const gz = new GlassShadow({ glass: glassProp });
+  const look = (sec, yaw, alpha) => { let c = 0; for (let i = 0; i < sec * 60; i++) { gz.alpha = alpha; if (gz.watch(1 / 60, { x: 0, z: -1 }, yaw)) c++; } return c; };
+  const at = Math.PI / 2; // facing the glass from the east
+  check('a glance at her is not punished', look(2.5, at, 1) === 0 && look(1, 0, 1) === 0 && look(2.5, at, 1) === 0);
+  look(1, 0, 1);
+  check('looking for more than three seconds is caught, once', look(3.1, at, 1) === 1);
+  look(1, 0, 1);
+  check('staring on after she vanished counts too', look(1, at, 1) === 0 && look(2.2, at, 0) === 1);
+  look(1, 0, 0);
+  check('looking at the empty glass without having seen her is fine', look(10, at, 0) === 0);
+  sh.gone = 0;
+  run(1, { x: -7.5, z: 0 });
+  const before = sh.alpha;
+  sh.vanish(3);
+  run(1, { x: -7.5, z: 0 });
+  check('it can disappear for a while', before > 0.9 && sh.alpha === 0);
+
   // NOVA's voice, with a fake synthesizer
   const said = [];
   const synth = { getVoices: () => [{ name: 'X David', lang: 'en-US' }, { name: 'X Zira', lang: 'en-US' }], speak: (u) => { said.push(u); setTimeout(() => u.onend(), 5); }, cancel() {} };
@@ -249,12 +359,13 @@ const SOL = {
   voice.say('NOVA: Hello, Subject 07.');
   voice.converse(['One.', 'Two.'], { tone: 'cold' });
   await wait(600);
-  check('a conversation goes first and the announcement follows', said.map((u) => u.text).join('|') === 'One.|Two.|Hello, Subject zero 7.');
+  check('a conversation goes first and the announcement follows', said.map((u) => u.text).join('|') === 'One.|Two.|Hello, Subject zero seven.');
   check('a cold reply is spoken lower, in a female voice', said[0].pitch < said[2].pitch && /Zira/.test(said[0].voice.name));
   voice.converse(['Three.']);
   voice.configure({ volume: 1, muted: true, novaVoice: true });
   await wait(150);
   check('muting silences NOVA', said.length === 3);
+  check('a chosen voice is used, a missing one falls back', pickVoice(synth.getVoices(), 'X David').name === 'X David' && pickVoice(synth.getVoices(), 'gone').name === 'X Zira');
   const silent = new NovaVoice({ synth: undefined, Utterance: undefined });
   silent.say('x');
   silent.converse(['x']);

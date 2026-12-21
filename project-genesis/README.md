@@ -111,7 +111,14 @@ Observation Room (the "processing sequence"), so the player has to find and appl
 a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
 After each reply the other answers can be tried too; only the first answer counts towards the ending.
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
-player's system. It can be switched off in Settings; the text is always shown.
+player's system and can be chosen or switched off in Settings; the text is always shown.
+**Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.
+**Punishments** (`src/narrative/Punishments.js`): an unwanted question brings exactly one punishment when the panel is closed,
+lasting 30 seconds or its own `seconds` (power off, reversed steering, a false life count, vertigo on an icy floor...). Questions about the other
+subjects or the figure draw from the harsher list, and so does looking for the figure for more than three seconds.
+A new one replaces the old one. Lives and progress are never touched.
+**The shadow** (`src/world/GlassShadow.js`): a figure follows the player behind the glass in the Reception and Observation
+rooms, in short irregular glimpses, and is gone when the player comes close. Once seen, NOVA can be asked about it, and denies it every time.
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
 answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.

@@ -11,6 +11,9 @@ import { VISITOR_LOG } from './journal.js';
  *   door.openFlag: flag that opens the north door   corridor.status: prop recoloured when the room is solved
  *   lock:      { pips, status } props of the final keypad console (exit chamber)
  *
+ *   shadow:    { glass, offset } the figure that follows the player behind that glass prop (world/GlassShadow.js);
+ *              raises shadow.<room>.seen once the player has had a clear look at it
+ *
  * Interactable fields:
  *   hidden:    marker only shows when the player is already in range
  *   variants:  conditional content (first match wins). A variant may also carry `journal`, `setsFlag`, `effects`.
@@ -104,6 +107,7 @@ export const ROOMS = {
     flagColors: [{ flag: 'terminal.read', prop: 'terminal-screen', color: 0x34f5a1 }],
     door: { id: 'door-01', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.reception.inspected' },
     corridor: CORRIDOR(['TESTING ROOM', 'AREA CLEARANCE REQUIRED'], 'testing'),
+    shadow: { glass: 'glass-partition', offset: 0.15 },
 
     props: [
       solid('desk', [0, 0.55, -5.6], [6, 1.1, 1.1]),
@@ -169,6 +173,7 @@ export const ROOMS = {
         highlight: ['terminal-base'],
         setsFlag: 'terminal.read',
         journal: 'jr.nova-welcome',
+        dialogue: 'dlg.reception', // opens with the lines below
         content: {
           tag: NOVA,
           title: 'NOVA',
@@ -476,6 +481,7 @@ export const ROOMS = {
     flagColors: [{ flag: 'records.read', prop: 'records-console-screen', color: 0x34f5a1 }],
     door: { id: 'door-03', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.observation.inspected' },
     corridor: CORRIDOR(['EXIT CHAMBER', 'FINAL AUTHORIZATION'], 'exit'),
+    shadow: { glass: 'cell-glass', offset: 0.5 },
 
     props: [
       entryFrame(),

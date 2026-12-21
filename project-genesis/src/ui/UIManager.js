@@ -1,5 +1,6 @@
 import { HUD } from './HUD.js';
 import { h } from './dom.js';
+import { NovaFace } from './NovaFace.js';
 
 /**
  * Owns every DOM overlay: main menu, pause, settings, credits, game over, ending, inspect panel, error.
@@ -30,6 +31,9 @@ export class UIManager {
       panelAction: $('panel-action'),
     };
     this._settingsReturn = 'start';
+    this.face = new NovaFace($('nova-face'));
+    this.face.prepare();
+    this.bigFace = new NovaFace($('nova-stare'));
 
     const on = (id, fn) => $(id).addEventListener('click', fn);
     on('menu-new', () => handlers.onNewGame());
@@ -50,6 +54,7 @@ export class UIManager {
     $('set-volume').addEventListener('input', () => handlers.onSettings(this.readSettings()));
     $('set-mute').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-voice').addEventListener('change', () => handlers.onSettings(this.readSettings()));
+    $('set-voice-name').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-diff').addEventListener('change', () => handlers.onSettings(this.readSettings()));
   }
 
@@ -58,6 +63,7 @@ export class UIManager {
       volume: Number(this.$('set-volume').value) / 100,
       muted: this.$('set-mute').checked,
       novaVoice: this.$('set-voice').checked,
+      voiceName: this.$('set-voice-name').value,
       difficulty: this.$('set-diff').value,
     };
   }
@@ -67,6 +73,34 @@ export class UIManager {
     this.$('set-mute').checked = s.muted;
     this.$('set-voice').checked = s.novaVoice;
     this.$('set-diff').value = s.difficulty;
+  }
+
+  /** Fills the voice list; a saved voice that this device does not have stays listed, so it is not lost. */
+  setVoices(names, selected) {
+    const all = [...new Set([...names, ...(selected ? [selected] : [])])];
+    this.$('set-voice-name').replaceChildren(h('option', { value: '' }, 'Automatic'), ...all.map((n) => h('option', { value: n }, n)));
+    this.$('set-voice-name').value = selected;
+  }
+
+  /** NOVA fills the view and looks straight at the player. */
+  stare(on) {
+    this.$('app').classList.toggle('watched', on);
+    if (!on) return this.bigFace.hide();
+    this.bigFace.show('watch');
+    this.bigFace.mime(4);
+  }
+
+  /** The player's sight fails: the room blurs and loses its colour. */
+  blur(on) {
+    this.$('app').classList.toggle('blurred', on);
+  }
+
+  /** A short burst of static over the whole screen. */
+  glitch() {
+    const el = this.$('glitch');
+    el.classList.remove('on');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('on');
   }
 
   showStart(v) {
@@ -135,7 +169,10 @@ export class UIManager {
    * `action` = { label } shows "Press F - label" under the panel. A choice with `asked` is shown as already used.
    * `reaction` = 'expected' | 'unexpected' shows how NOVA took the last answer.
    */
-  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, novaLines = false }) {
+  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, mood = 'calm', novaLines = false }) {
+    if (novaLines) this.face.show(mood);
+    else this.face.hide();
+    this.el.panel.classList.toggle('with-face', novaLines);
     this.el.panel.dataset.reaction = reaction ?? '';
     this.$('panel-reaction').textContent = { expected: 'ANSWER ACCEPTED', unexpected: 'UNEXPECTED ANSWER' }[reaction] ?? '';
     this.el.panelTag.textContent = tag ?? '';
@@ -169,10 +206,12 @@ export class UIManager {
 
   /** Highlights the panel line NOVA is speaking (-1 = none). */
   setSpeaking(index) {
+    this.face.speaking = index >= 0;
     [...this.el.panelBody.children].forEach((p, i) => p.classList.toggle('speaking', i === index));
   }
 
   hidePanel() {
+    this.face.hide();
     this.el.panel.classList.add('hidden');
   }
 

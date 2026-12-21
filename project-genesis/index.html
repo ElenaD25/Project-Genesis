@@ -27,6 +27,7 @@
         <div id="banner-sub"></div>
       </div>
       <div id="messages">
+        <div id="penalty" class="hidden"><span id="penalty-name"></span><b id="penalty-time"></b><i id="penalty-bar"></i></div>
         <div id="hint-card" class="hidden">
           <div id="hint-tag"></div>
           <div id="hint-text"></div>
@@ -38,6 +39,7 @@
 
     <div id="panel" class="overlay hidden">
       <div class="holo">
+        <canvas id="nova-face" class="hidden" aria-hidden="true"></canvas>
         <div class="panel-head">
           <h2 id="panel-title"></h2>
           <div class="holo-tag" id="panel-tag">TERMINAL</div>
@@ -76,6 +78,9 @@
         <label class="row">Volume <input id="set-volume" type="range" min="0" max="100" value="70" /></label>
         <label class="row">Mute <input id="set-mute" type="checkbox" /></label>
         <label class="row">NOVA voice <input id="set-voice" type="checkbox" checked /></label>
+        <label class="row">Voice
+          <select id="set-voice-name"></select>
+        </label>
         <label class="row">Guidance
           <select id="set-diff">
             <option value="adaptive">Adaptive (recommended)</option>
@@ -142,6 +147,8 @@
       </div>
     </div>
 
+    <div id="glitch"><i></i><i></i><i></i></div>
+    <canvas id="nova-stare" class="hidden" aria-hidden="true"></canvas>
     <div id="fade"></div>
 
     <div id="error" class="overlay hidden">

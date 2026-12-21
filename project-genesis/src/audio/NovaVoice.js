@@ -10,24 +10,30 @@ const NOTICE_TTL = 20000; // ms an announcement may wait before it is no longer 
 const MAX_NOTICES = 3;
 
 const TONES = {
-  calm: { rate: 0.98, pitch: 1.05 },
-  cold: { rate: 0.86, pitch: 0.7 },
+  // Quick, level and exact: a mind that finished the sentence long before you did
+  calm: { rate: 1.2, pitch: 0.95 },
+  cold: { rate: 1.08, pitch: 0.75 },
 };
 
 // Clear female English voices on Windows, macOS, Android and Chrome, best first
-const PREFERRED = [/aria/i, /jenny/i, /sonia/i, /libby/i, /zira/i, /hazel/i, /samantha/i, /karen/i, /google uk english female/i, /google us english/i, /female/i];
+const PREFERRED = [/(aria|ava|emma|jenny|sonia|libby).*natural/i, /aria/i, /jenny/i, /sonia/i, /libby/i, /zira/i, /hazel/i, /samantha/i, /karen/i, /google uk english female/i, /google us english/i, /female/i];
+
+const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 /** Screen text -> something that sounds right when read aloud. */
 export function toSpeech(text) {
   return text
     .replace(/^NOVA:\s*/, '')
-    .replace(/\b0(\d)\b/g, 'zero $1')
+    .replace(/\b0(\d)\b/g, (m, d) => `zero ${DIGITS[d]}`)
     .replace(/\s*\u2014\s*/g, ', ')
     .replace(/^\.\.\./, '')
     .trim();
 }
 
-export function pickVoice(voices) {
+/** The player's chosen voice if it exists here, else the clearest one available. */
+export function pickVoice(voices, name = '') {
+  const chosen = name && voices.find((v) => v.name === name);
+  if (chosen) return chosen;
   const english = voices.filter((v) => /^en/i.test(v.lang));
   for (const re of PREFERRED) {
     const v = english.find((x) => re.test(x.name));
@@ -43,6 +49,7 @@ export class NovaVoice {
     this.enabled = true;
     this.muted = false;
     this.volume = 0.7;
+    this.voiceName = '';
     this.queue = [];
     this.current = null;
     this._timer = null;
@@ -58,8 +65,18 @@ export class NovaVoice {
     return !!this.synth && this.enabled && !this.muted && this.volume > 0;
   }
 
-  configure({ volume, muted, novaVoice }) {
-    this.volume = Math.min(1, Math.max(0, volume));
+  /** Names of the English voices on this device. */
+  voiceNames() {
+    try {
+      return (this.synth?.getVoices() ?? []).filter((v) => /^en/i.test(v.lang)).map((v) => v.name);
+    } catch {
+      return [];
+    }
+  }
+
+  configure({ volume, muted, novaVoice, voiceName = '' }) {
+    this.volume = Math.min(1, Math.max(0, volume * 1.4)); // speech must stay clear above the effects
+    this.voiceName = voiceName;
     this.muted = !!muted;
     this.enabled = novaVoice !== false;
     if (!this.active) this.stop();
@@ -131,7 +148,7 @@ export class NovaVoice {
     try {
       const text = toSpeech(item.text);
       const u = new this.Utterance(text);
-      const voice = pickVoice(this.synth.getVoices());
+      const voice = pickVoice(this.synth.getVoices(), this.voiceName);
       if (voice) u.voice = voice;
       u.lang = voice?.lang ?? 'en-US';
       Object.assign(u, TONES[item.tone] ?? TONES.calm, { volume: this.volume });

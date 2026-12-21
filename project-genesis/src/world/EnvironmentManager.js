@@ -7,8 +7,11 @@ export class EnvironmentManager {
     scene.background = new THREE.Color(0x05040b);
     scene.fog = new THREE.Fog(0x07060f, 14, 36);
 
-    scene.add(new THREE.AmbientLight(0x3a3170, 1.5));
-    scene.add(new THREE.HemisphereLight(0x8f86ff, 0x1a1030, 0.9));
+    this.power = 1; // current light level, eased towards powerTarget (NOVA can turn the lights down)
+    this.powerTarget = 1;
+    const ambient = new THREE.AmbientLight(0x3a3170, 1.5);
+    const hemi = new THREE.HemisphereLight(0x8f86ff, 0x1a1030, 0.9);
+    scene.add(ambient, hemi);
 
     // Soft light that follows the player so the avatar always reads against the dark room.
     this.playerLight = new THREE.PointLight(0xa8e8ff, 9, 7, 2);
@@ -17,6 +20,7 @@ export class EnvironmentManager {
     const key = new THREE.DirectionalLight(0xbfb4ff, 0.55);
     key.position.set(4, 8, 6);
     scene.add(key);
+    this.steady = [ambient, hemi, this.playerLight, key].map((light) => ({ light, base: light.intensity }));
 
     this.lights = [];
     const addPoint = (color, x, y, z, intensity) => {
@@ -66,10 +70,17 @@ export class EnvironmentManager {
     this.scene.add(this.particles);
   }
 
+  /** 1 = normal light, 0 = none (glowing strips and screens stay visible). */
+  setPower(level) {
+    this.powerTarget = level;
+  }
+
   update(time, dt, playerPos) {
+    this.power += (this.powerTarget - this.power) * (1 - Math.exp(-7 * dt));
+    for (const { light, base } of this.steady) light.intensity = base * (light === this.playerLight ? Math.max(0.4, this.power) : this.power);
     if (playerPos) this.playerLight.position.set(playerPos.x, playerPos.y + 2.4, playerPos.z + 0.8);
     this.lights.forEach(({ light, base }, i) => {
-      light.intensity = base * (0.94 + 0.06 * Math.sin(time * 0.9 + i * 1.7));
+      light.intensity = this.power * base * (0.94 + 0.06 * Math.sin(time * 0.9 + i * 1.7));
     });
     if (this.particles) {
       const arr = this.particles.geometry.attributes.position.array;

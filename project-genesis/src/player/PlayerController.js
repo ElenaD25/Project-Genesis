@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 
+/** Normal hold on the floor, and hardly any: the player slides on for metres and turns late. */
+export const GRIP = 14;
+export const ICE = 0.75;
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 function lerpAngle(a, b, t) {
@@ -32,6 +36,7 @@ export class PlayerController {
     this.walkSpeed = 3.2;
     this.runSpeed = 6.0;
     this.gravity = 22;
+    this.grip = GRIP; // how quickly the feet answer; low = ice
 
     this.facing = (spawn.yaw ?? 0) + Math.PI; // look into the room, away from the camera
     this.speed = 0;
@@ -61,7 +66,7 @@ export class PlayerController {
     }
 
     const max = input.run ? this.runSpeed : this.walkSpeed;
-    const k = 1 - Math.exp(-14 * dt);
+    const k = 1 - Math.exp(-this.grip * dt);
     this.velocity.x += (dx * max - this.velocity.x) * k;
     this.velocity.z += (dz * max - this.velocity.z) * k;
 

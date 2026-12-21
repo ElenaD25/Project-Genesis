@@ -4,7 +4,7 @@ export const SAVE_VERSION = 1;
 export const SAVE_KEY = 'genesis.save';
 export const CORRUPT_KEY = 'genesis.save.corrupt';
 export const SETTINGS_KEY = 'genesis.settings';
-export const DEFAULT_SETTINGS = { version: 1, volume: 0.7, muted: false, novaVoice: true, difficulty: 'adaptive' };
+export const DEFAULT_SETTINGS = { version: 1, volume: 0.7, muted: false, novaVoice: true, voiceName: '', difficulty: 'adaptive' };
 export const DIFFICULTY_SETTINGS = ['adaptive', 'guided', 'standard', 'expert'];
 
 /** Used when LocalStorage is unavailable (private mode, blocked, Node tests): the game still runs, just without persistence. */
@@ -322,6 +322,7 @@ export class SaveManager {
           if (Number.isFinite(p.volume)) s.volume = Math.min(1, Math.max(0, p.volume));
           if (typeof p.muted === 'boolean') s.muted = p.muted;
           if (typeof p.novaVoice === 'boolean') s.novaVoice = p.novaVoice;
+          if (typeof p.voiceName === 'string' && p.voiceName.length <= 120) s.voiceName = p.voiceName;
           if (DIFFICULTY_SETTINGS.includes(p.difficulty)) s.difficulty = p.difficulty;
         }
       }
