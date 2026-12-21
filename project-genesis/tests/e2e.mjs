@@ -285,6 +285,7 @@ await page.keyboard.up('ShiftLeft');
   await sim(0.1);
   check('keys 1-3 pick an answer (challenge recorded)', (await page.evaluate(() => window.__GENESIS__.state.narrative.choices['testing.brief'])) === 'challenge');
   check('the conversation reaches its end and shows NOVA reply', (await text('#panel-body')).includes('Gaps in your memory'));
+  check('the other answers are offered after the reply', (await visible('[data-choice="0"]')) && (await visible('.choices-label')));
   await shot('06-dialogue');
   await closePanel();
   await look('lamp-rack');

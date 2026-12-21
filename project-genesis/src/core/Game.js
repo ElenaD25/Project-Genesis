@@ -31,6 +31,7 @@ import { JOURNAL, CATEGORIES } from '../data/journal.js';
 import { PUZZLES } from '../data/puzzles.js';
 import { LEVEL } from '../data/level.js';
 import { DIALOGUES } from '../data/dialogue.js';
+import { NovaVoice } from '../audio/NovaVoice.js';
 import { ENDINGS } from '../data/endings.js';
 import { Sfx } from '../audio/Sfx.js';
 import { UIManager } from '../ui/UIManager.js';
@@ -146,6 +147,8 @@ export class Game {
     this.sfx = new Sfx();
     this.sfx.setVolume(this.settings.volume);
     this.sfx.setMuted(this.settings.muted);
+    this.voice = new NovaVoice();
+    this.voice.configure(this.settings);
 
     // World
     this.env = new EnvironmentManager(this.scene);
@@ -310,14 +313,12 @@ export class Game {
       if (key === `corridor.${this.room.data.id}.entered`) {
         const id = this.room.data.id;
         const solved = this.state.getFlag(`room.${id}.solved`);
-        hud.toast(
+        this._nova(
           solved
-            ? 'NOVA: The way ahead is open, Subject 07.'
+            ? 'The way ahead is open, Subject 07.'
             : id === 'reception'
-              ? 'NOVA: This door requires authorization, Subject 07. The evaluation is not finished yet.'
-              : 'NOVA: The door at the end of this corridor opens when this area is complete, Subject 07.',
-          'nova',
-          7000,
+              ? 'This door requires authorization. The evaluation is not finished yet.'
+              : 'The far door opens when this area is complete.',
         );
       }
     });
@@ -339,7 +340,7 @@ export class Game {
       const d = this.room.data;
       this.pendingCutscene = true;
       hud.banner('INSPECTION COMPLETE', d.inspectedMessage ?? 'The door is unlocked.');
-      hud.toast(`NOVA: Inspection complete, Subject 07. ${d.inspectedMessage ?? ''}`, 'nova', 7000);
+      this.voice.say(`Inspection complete, Subject 07. ${d.inspectedMessage ?? ''}`); // the banner is the text for this
       this.sfx.chime();
     });
     this.bus.on('room:solved', ({ id }) => {
@@ -347,8 +348,8 @@ export class Game {
       const d = this.room.data;
       if (d.corridor?.status) this.room.setPropColor(d.corridor.status, 0x34f5a1);
       this.exit.openDoor(false);
-      hud.banner('AREA CLEARED', 'The exit door at the end of the corridor is open');
-      hud.toast('NOVA: Area cleared, Subject 07. The exit door at the end of the corridor is open.', 'nova', 7000);
+      hud.banner('AREA CLEARED', 'The door at the end of the corridor is open');
+      this.voice.say('Area cleared, Subject 07. The door at the end of the corridor is open.');
       this.sfx.chime();
     });
     this.bus.on('door:opening', () => this.sfx.door());
@@ -368,10 +369,10 @@ export class Game {
       this.sfx.digit();
     });
     this.bus.on('puzzles:solved', () => {
-      hud.toast('All five authorization digits are on record. The order is not stated on any of them.', 'nova', 8000);
+      this._nova('All five digits are on record. Their order is not.', 6500);
     });
     this.bus.on('puzzle:wrong', () => this.sfx.error());
-    this.bus.on('puzzle:forgiven', () => hud.toast('NOVA: The first mistake on this puzzle is free. Take your time \u2014 no life was lost.', 'nova', 6500));
+    this.bus.on('puzzle:forgiven', () => this._nova('The first mistake is free. No life was lost.'));
     this.bus.on('lives:changed', ({ lives, delta }) => {
       hud.setLives(lives, MAX_LIVES);
       if (delta < 0) hud.toast(`Lives remaining: ${lives}`, 'info', 3500);
@@ -392,8 +393,9 @@ export class Game {
     this.bus.on('hint:show', ({ stage, total, text, source }) => {
       hud.showHint(source === 'nova' ? `NOVA // SUGGESTION ${stage}/${total}` : `HINT ${stage}/${total}`, text);
       this.sfx.hint();
+      this.voice.say(text);
     });
-    this.bus.on('hint:none', () => hud.toast('NOVA: No further guidance is needed at this time.', 'nova', 3500));
+    this.bus.on('hint:none', () => this._nova('You need no further guidance for now.', 3500));
 
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -437,6 +439,7 @@ export class Game {
     });
 
     window.addEventListener('beforeunload', () => this.save.flush());
+    window.addEventListener('pagehide', () => this.voice.stop()); // otherwise browsers keep speaking after a reload
     document.addEventListener('visibilitychange', () => document.hidden && this.mode !== 'menu' && this.save.flush());
 
     this.canvas.addEventListener('click', () => {
@@ -502,12 +505,34 @@ export class Game {
       }
     }
 
-    this.ui.showPanel({ ...content, action });
+    const nova = content.title === 'NOVA';
+    this.ui.showPanel({ ...content, action, novaLines: nova });
+    if (nova) this._speakPanel(content.lines);
     this.sfx.interact();
   }
 
+  /** A short NOVA message: spoken, and shown as a small note. */
+  _nova(text, ms = 5500) {
+    this.ui.hud.toast(`NOVA: ${text}`, 'nova', ms);
+    this.voice.say(text);
+  }
+
+  /** NOVA reads the open panel aloud; the line being spoken is highlighted. */
+  _speakPanel(lines, tone = 'calm') {
+    this.voice.converse(lines, { tone, onLine: (i) => this.ui.setSpeaking(i) });
+  }
+
   _showDialogue(view) {
-    this.ui.showPanel({ tag: view.tag, title: view.title, lines: view.lines, choices: view.choices, novaLines: true });
+    this.ui.showPanel({
+      tag: view.tag,
+      title: view.title,
+      lines: view.lines,
+      choices: view.ended ? view.followUps : view.choices,
+      choicesLabel: view.followUps.length ? 'Try another answer' : null,
+      reaction: view.reaction,
+      novaLines: true,
+    });
+    this._speakPanel(view.lines, view.reaction === 'unexpected' ? 'cold' : 'calm');
   }
 
   /** Picks answer `index` (0-based) of the open conversation. */
@@ -517,7 +542,8 @@ export class Game {
     const view = this.dialog.choose(index);
     if (view) {
       this._showDialogue(view);
-      this.sfx.blip();
+      if (view.reaction === 'unexpected') this.sfx.error();
+      else this.sfx.blip();
     }
   }
 
@@ -570,11 +596,7 @@ export class Game {
     setTimeout(
       () =>
         this.mode !== 'menu' &&
-        this.ui.hud.toast(
-          'NOVA: Welcome, Subject 07. Please inspect this room \u2014 four items need your attention. Press H if you would like guidance.',
-          'nova',
-          9000,
-        ),
+        this._nova('Welcome, Subject 07. Four items in this room need your attention. Press H for guidance.', 7000),
       900,
     );
   }
@@ -602,6 +624,7 @@ export class Game {
 
   /** Clears per-session runtime state that is not part of the save. */
   _resetRuntime() {
+    this.voice.stop();
     this.puzzles.instances.clear();
     this.hints.reset();
     this.pendingCutscene = false;
@@ -635,11 +658,12 @@ export class Game {
     this._refreshHud();
     this.save.flush();
     this._enterPlay();
-    this.ui.hud.toast('Evaluation resumed from the checkpoint.', 'nova', 4500);
+    this._nova('Evaluation resumed, Subject 07.', 4500);
   }
 
   _gameOver() {
     if (this.mode === 'gameover') return;
+    this.voice.stop();
     this._closeOverlays();
     this.mode = 'gameover';
     this.cutscene = null;
@@ -664,7 +688,10 @@ export class Game {
     }
     this.state.completed = true;
     const s = Math.floor(this.state.stats.playSeconds);
-    this.ui.showEnding(true, ENDINGS[this.state.ending], [
+    const ending = ENDINGS[this.state.ending];
+    this.voice.stop();
+    this.voice.converse(ending.lines.filter((l, i) => i === 0 || l.startsWith('NOVA:')));
+    this.ui.showEnding(true, ending, [
       ['Lives remaining', `${this.state.lives} / ${MAX_LIVES}`],
       ['Puzzles solved', this.puzzles.completedCount],
       ['Hints used', Object.values(this.state.puzzles).reduce((n, p) => n + (p.hints ?? 0), 0)],
@@ -683,6 +710,7 @@ export class Game {
   }
 
   goToMenu() {
+    this.voice.stop();
     this.save.flush();
     this._closeOverlays();
     this.ui.showPause(false);
@@ -715,12 +743,14 @@ export class Game {
     this.settings = { ...this.settings, ...s };
     this.sfx.setVolume(this.settings.volume);
     this.sfx.setMuted(this.settings.muted);
+    this.voice.configure(this.settings);
     this.save.saveSettings(this.settings);
     this.hints.reset();
   }
 
   pause() {
     this.mode = 'paused';
+    this.voice.stop();
     this.input.clear();
     this.ui.hud.setPrompt(null);
     this._releasePointer();
@@ -744,6 +774,7 @@ export class Game {
     }
     this.leaveOffer = null;
     this.dialog.close();
+    this.voice.stopConversation();
     this.ui.hidePanel();
     this.interaction.locked = false;
     this.mode = 'playing';
@@ -852,7 +883,7 @@ export class Game {
         vantage: new THREE.Vector3(Math.min(hw - 1, door.x + 4.5), 1.9, -hd + 5),
         look: new THREE.Vector3(door.x, 1.4, -hd),
       };
-      this.ui.hud.banner('INSPECTION COMPLETE', 'Door 01 unlocked \u2014 Testing Room access granted', 5200);
+      this.ui.hud.banner('INSPECTION COMPLETE', d.inspectedMessage ?? 'The door is unlocked.', 5200);
     } else {
       const zEnd = -hd - 0.3 - d.corridor.depth;
       this.cutscene = {
@@ -948,8 +979,7 @@ export class Game {
       tag: 'DOOR // ONE WAY',
       title: `LEAVING ${here.toUpperCase()}`,
       lines: [
-        'This is a one-way door. Once you go through, you cannot return to this room.',
-        'Optional evidence you have not found yet will be lost. Nothing in this room is needed to continue, and no life is at stake.',
+        'This is a one-way door: you cannot return to this room. Optional evidence you have not found will be lost.',
       ],
       choices: [
         { index: 0, text: 'Go through the door' },
@@ -1007,8 +1037,8 @@ export class Game {
         this.interaction.locked = false;
         this.input.clear();
         const n = this.objectives.counts();
-        this.ui.hud.banner(this.room.data.name, 'Subject 07, please inspect the area', 4200);
-        this.ui.hud.toast(`NOVA: ${this.room.data.name}. ${n.total} items need your attention. Press H if you would like guidance.`, 'nova', 8000);
+        this.ui.hud.banner(this.room.data.name, `${n.total} items need your attention`, 4200);
+        this.voice.say(`${this.room.data.name.toLowerCase()}. ${n.total} items need your attention, Subject 07.`);
       }
     }
   }

@@ -109,6 +109,9 @@ dials, record-order deduction, final keypad. Each of the first five awards one d
 Observation Room (the "processing sequence"), so the player has to find and apply it.
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
 a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
+After each reply the other answers can be tried too; only the first answer counts towards the ending.
+**Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
+player's system. It can be switched off in Settings; the text is always shown.
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
 answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.

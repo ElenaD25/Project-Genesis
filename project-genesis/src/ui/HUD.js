@@ -103,7 +103,7 @@ export class HUD {
     el.className = `toast ${kind}`;
     el.textContent = text;
     this.toasts.appendChild(el);
-    while (this.toasts.children.length > 4) this.toasts.firstChild.remove();
+    while (this.toasts.children.length > 3) this.toasts.firstChild.remove();
     setTimeout(() => {
       el.classList.add('out');
       setTimeout(() => el.remove(), 500);

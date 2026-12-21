@@ -173,9 +173,9 @@ export const ROOMS = {
           tag: NOVA,
           title: 'NOVA',
           lines: [
-            'Welcome, Subject 07. I am NOVA, your designated assistant. I will guide you through the evaluation process.',
-            'Please remain calm. Gaps in your memory of arrival are expected and will resolve.',
-            'Begin by inspecting this room. Four items require your attention.',
+            'Welcome, Subject 07. I am NOVA, your designated assistant.',
+            'Please remain calm. Gaps in your memory are expected.',
+            'Begin by inspecting this room. Four items need your attention.',
           ],
         },
         variants: [
@@ -192,7 +192,7 @@ export const ROOMS = {
             content: {
               tag: NOVA,
               title: 'NOVA',
-              lines: ['Inspection complete. Door 01 is unlocked.', 'The exit at the end of the corridor will activate once the pod counter is calibrated.'],
+              lines: ['Inspection complete. Door 01 is unlocked.', 'The corridor exit activates once the pod counter is calibrated.'],
             },
           },
           {
@@ -202,7 +202,7 @@ export const ROOMS = {
               title: 'NOVA',
               lines: [
                 'That file is not relevant to your evaluation. I recommend focusing on the task ahead.',
-                'The visitor log is archival data. It does not apply to Subject 07.',
+                'The visitor log does not apply to you.',
               ],
             },
           },

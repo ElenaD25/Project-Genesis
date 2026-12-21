@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>PROJECT GENESIS</title>
   </head>
   <body>
@@ -21,22 +22,27 @@
         <div id="obj-title">TASKS <span id="obj-count">0/4</span></div>
         <ul id="obj-list"></ul>
       </div>
-      <div id="toasts"></div>
       <div id="banner" class="hidden">
         <div id="banner-title"></div>
         <div id="banner-sub"></div>
       </div>
-      <div id="hint-card" class="hidden">
-        <div id="hint-tag"></div>
-        <div id="hint-text"></div>
+      <div id="messages">
+        <div id="hint-card" class="hidden">
+          <div id="hint-tag"></div>
+          <div id="hint-text"></div>
+        </div>
+        <div id="toasts"></div>
       </div>
       <div id="prompt" class="hidden"><span class="key">E</span><span id="prompt-text"></span></div>
     </div>
 
     <div id="panel" class="overlay hidden">
       <div class="holo">
-        <div class="holo-tag" id="panel-tag">TERMINAL</div>
-        <h2 id="panel-title"></h2>
+        <div class="panel-head">
+          <h2 id="panel-title"></h2>
+          <div class="holo-tag" id="panel-tag">TERMINAL</div>
+          <div id="panel-reaction"></div>
+        </div>
         <div id="panel-body"></div>
         <div id="panel-choices" class="panel-choices hidden"></div>
         <div id="panel-action" class="panel-action hidden"></div>
@@ -69,6 +75,7 @@
         <h2>OPTIONS</h2>
         <label class="row">Volume <input id="set-volume" type="range" min="0" max="100" value="70" /></label>
         <label class="row">Mute <input id="set-mute" type="checkbox" /></label>
+        <label class="row">NOVA voice <input id="set-voice" type="checkbox" checked /></label>
         <label class="row">Guidance
           <select id="set-diff">
             <option value="adaptive">Adaptive (recommended)</option>

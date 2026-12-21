@@ -11,6 +11,7 @@ import { InventoryManager } from '../src/inventory/InventoryManager.js';
 import { JournalManager } from '../src/investigation/JournalManager.js';
 import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
 import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
+import { NovaVoice } from '../src/audio/NovaVoice.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
@@ -228,6 +229,36 @@ const SOL = {
   w3.dialog.begin('dlg.testing-brief');
   w3.dialog.choose(1);
   check('the first answer to a question stands (cannot be farmed by re-asking)', w3.state.narrative.choices['testing.brief'] === 'comply');
+  // After a reply the other answers stay on offer, with NOVA's reaction to each
+  const w4 = world();
+  w4.dialog.begin('dlg.testing-brief');
+  let r = w4.dialog.choose(0);
+  check('after a reply the other answers are offered and the used one is marked', r.reaction === 'expected' && r.followUps.length === 2 && r.followUps[0].asked && !r.followUps[1].asked);
+  check('a used answer cannot be picked twice', w4.dialog.choose(0) === null);
+  r = w4.dialog.choose(1);
+  check('an unwanted answer gets a cold reaction and NOVA notes the contradiction', r.reaction === 'unexpected' && /first answer/.test(r.lines[0]) && r.lines.length > 1);
+  check('trying other answers never changes the recorded one', w4.state.narrative.choices['testing.brief'] === 'comply' && n(w4, 'dialogue:choice') === 1 && n(w4, 'dialogue:ended') === 1);
+  check('with every answer heard, nothing more is offered', r.followUps.length === 0);
+  check('the answers can be heard again when reopening the conversation', w4.dialog.begin('dlg.testing-brief').followUps.length === 2);
+
+  // NOVA's voice, with a fake synthesizer
+  const said = [];
+  const synth = { getVoices: () => [{ name: 'X David', lang: 'en-US' }, { name: 'X Zira', lang: 'en-US' }], speak: (u) => { said.push(u); setTimeout(() => u.onend(), 5); }, cancel() {} };
+  const voice = new NovaVoice({ synth, Utterance: class { constructor(t) { this.text = t; } } });
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  voice.say('NOVA: Hello, Subject 07.');
+  voice.converse(['One.', 'Two.'], { tone: 'cold' });
+  await wait(600);
+  check('a conversation goes first and the announcement follows', said.map((u) => u.text).join('|') === 'One.|Two.|Hello, Subject zero 7.');
+  check('a cold reply is spoken lower, in a female voice', said[0].pitch < said[2].pitch && /Zira/.test(said[0].voice.name));
+  voice.converse(['Three.']);
+  voice.configure({ volume: 1, muted: true, novaVoice: true });
+  await wait(150);
+  check('muting silences NOVA', said.length === 3);
+  const silent = new NovaVoice({ synth: undefined, Utterance: undefined });
+  silent.say('x');
+  silent.converse(['x']);
+  check('a browser without speech support is harmless', !silent.active);
   check('choosing with no conversation open does nothing', world().dialog.choose(0) === null);
 
   // NOVA's personality evolves with what the player found

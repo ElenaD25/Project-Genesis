@@ -49,6 +49,7 @@ export class UIManager {
 
     $('set-volume').addEventListener('input', () => handlers.onSettings(this.readSettings()));
     $('set-mute').addEventListener('change', () => handlers.onSettings(this.readSettings()));
+    $('set-voice').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-diff').addEventListener('change', () => handlers.onSettings(this.readSettings()));
   }
 
@@ -56,6 +57,7 @@ export class UIManager {
     return {
       volume: Number(this.$('set-volume').value) / 100,
       muted: this.$('set-mute').checked,
+      novaVoice: this.$('set-voice').checked,
       difficulty: this.$('set-diff').value,
     };
   }
@@ -63,6 +65,7 @@ export class UIManager {
   setSettings(s) {
     this.$('set-volume').value = String(Math.round(s.volume * 100));
     this.$('set-mute').checked = s.muted;
+    this.$('set-voice').checked = s.novaVoice;
     this.$('set-diff').value = s.difficulty;
   }
 
@@ -128,8 +131,13 @@ export class UIManager {
     this.el.ending.classList.toggle('hidden', !v);
   }
 
-  /** `action` = { label } shows "Press F - label" under the panel. */
-  showPanel({ tag, title, lines, action, choices = null, novaLines = false }) {
+  /**
+   * `action` = { label } shows "Press F - label" under the panel. A choice with `asked` is shown as already used.
+   * `reaction` = 'expected' | 'unexpected' shows how NOVA took the last answer.
+   */
+  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, novaLines = false }) {
+    this.el.panel.dataset.reaction = reaction ?? '';
+    this.$('panel-reaction').textContent = { expected: 'ANSWER ACCEPTED', unexpected: 'UNEXPECTED ANSWER' }[reaction] ?? '';
     this.el.panelTag.textContent = tag ?? '';
     this.el.panelTitle.textContent = title ?? '';
     this.el.panelBody.replaceChildren(
@@ -143,8 +151,9 @@ export class UIManager {
     const box = this.$('panel-choices');
     box.classList.toggle('hidden', !choices?.length);
     box.replaceChildren(
+      ...(choicesLabel ? [h('div', { class: 'choices-label' }, choicesLabel)] : []),
       ...(choices ?? []).map((c, i) =>
-        h('button', { 'data-choice': i, onclick: () => this.handlers.onChoice?.(c.index) }, h('span', { class: 'key' }, String(i + 1)), c.text),
+        h('button', { 'data-choice': i, class: c.asked ? 'asked' : '', onclick: () => this.handlers.onChoice?.(c.index) }, h('span', { class: 'key' }, String(i + 1)), c.text),
       ),
     );
     this.el.panelAction.classList.toggle('hidden', !action);
@@ -156,6 +165,11 @@ export class UIManager {
       );
     }
     this.el.panel.classList.remove('hidden');
+  }
+
+  /** Highlights the panel line NOVA is speaking (-1 = none). */
+  setSpeaking(index) {
+    [...this.el.panelBody.children].forEach((p, i) => p.classList.toggle('speaking', i === index));
   }
 
   hidePanel() {
