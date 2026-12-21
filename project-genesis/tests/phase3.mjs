@@ -350,5 +350,30 @@ function playthrough({ truthSeeker }) {
   check('finishing the inspection group raises room:inspected for that room', rec.length === 1 && rec[0].room === 'testing' && w.state.getFlag('room.testing.inspected'));
 }
 
+// ---------------------------------------------------------------- 9. Stage 0 decisions
+{
+  const w = world();
+  ['pod.inspected'].forEach((f) => w.state.setFlag(f));
+  const seq = PUZZLES['pz.pod-sequence'].config.sequence;
+  const wrongSym = (seq[0] + 1) % 4;
+  const r1 = w.puzzles.submit('pz.pod-sequence', [wrongSym]);
+  check('pod puzzle: first wrong symbol is free and flagged forgiven', r1.status === 'wrong' && r1.forgiven === true && w.state.lives === 5);
+  check('forgiveness message is calm and says no life was lost', /no life lost/i.test(r1.feedback));
+  w.save.flush();
+  const reloaded = world(w.storage);
+  reloaded.state.hydrate(reloaded.save.load().progress);
+  reloaded.state.setFlag('pod.inspected');
+  const r2 = reloaded.puzzles.submit('pz.pod-sequence', [wrongSym]);
+  check('after a refresh the forgiveness is not given again', !r2.forgiven && reloaded.state.lives === 4);
+  // no other puzzle forgives anything
+  const others = Object.values(PUZZLES).filter((p) => p.forgiveFirstWrong).map((p) => p.id);
+  check('only the opening puzzle forgives a first wrong answer', others.length === 1 && others[0] === 'pz.pod-sequence');
+  // exit chamber reminder: present, but never reveals the order
+  const lock = ROOMS.exit.interactables.find((i) => i.id === 'exit-lock');
+  const text = JSON.stringify([lock.content, ...lock.variants.map((v) => v.content)]);
+  check('exit lock shows a processing-order reminder', /processing order|order of processing/i.test(text));
+  check('the reminder does not reveal the code or the order', !/46813/.test(text) && !/admission.*calibration/i.test(text));
+}
+
 console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');
 process.exit(failures ? 1 : 0);

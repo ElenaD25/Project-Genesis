@@ -1,0 +1,302 @@
+
+--- a/README.md	2026-12-20 21:45:07.000000000 +0200
++++ b/README.md	2026-12-21 00:31:01.441046611 +0200
+@@ -89,6 +89,14 @@
+ - Mouse-look/pointer-lock was not exercised in headless tests (keyboard events and the game step were).
+ - Audio is synthesized blips only.
+ 
++## Phase 3.1 - Stage 0 fixes (decided after the Phase 3 review)
++
++- **Forgiving first puzzle.** Only `pz.pod-sequence` (`forgiveFirstWrong: true`) forgives its first wrong symbol. No life is lost, a calm note says so, and `forgiven` is stored in the save so a refresh cannot reuse it. A Retry that restores an earlier checkpoint also restores the forgiveness, because it restores the puzzle state.
++- **Exit Chamber reminder.** The exit lock now says the digits go in processing order and, once powered, that the Observation Room recording described it. The order itself is still only on the Observation Room tape.
++- **One-way door warning.** About 1.4 m before the open end door of a room, a panel says the door is one-way, the room cannot be revisited and unfinished optional evidence will be lost. "Stay" (or E / ESC) steps the player back; "Go through" starts the transition. Keys 1 and 2 also work. No return doors were added.
++- Not changed: Ending A and Ending B.
++- Tested: `npm test` and the headless browser playthrough (162 checks). Not tested: a human playthrough, the wording and feel of the warning, whether the reminder is too subtle or too obvious.
++
+ ## Phase 3 - THE ARRIVAL (four-room demo level)
+ 
+ Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corridors. Each room is a 20x16 m template:
+
+--- a/src/core/Game.js	2026-12-20 21:31:20.000000000 +0200
++++ b/src/core/Game.js	2026-12-21 00:27:02.371537354 +0200
+@@ -371,6 +371,7 @@
+       hud.toast('All five authorization digits are on record. The order is not stated on any of them.', 'nova', 8000);
+     });
+     this.bus.on('puzzle:wrong', () => this.sfx.error());
++    this.bus.on('puzzle:forgiven', () => hud.toast('NOVA: The first mistake on this puzzle is free. Take your time \u2014 no life was lost.', 'nova', 6500));
+     this.bus.on('lives:changed', ({ lives, delta }) => {
+       hud.setLives(lives, MAX_LIVES);
+       if (delta < 0) hud.toast(`Lives remaining: ${lives}`, 'info', 3500);
+@@ -511,6 +512,7 @@
+ 
+   /** Picks answer `index` (0-based) of the open conversation. */
+   chooseDialogue(index) {
++    if (this.mode === 'panel' && this.leaveOffer) return this._answerLeave(index);
+     if (this.mode !== 'panel' || !this.dialog.active) return;
+     const view = this.dialog.choose(index);
+     if (view) {
+@@ -735,6 +737,12 @@
+   }
+ 
+   closePanel() {
++    if (this.leaveOffer) {
++      // Closing the warning (button, E or ESC) means "stay": step back from the door so the player is not carried through it
++      const d = this.room.data;
++      this.player.teleport(d.door.x, -d.size.d / 2 - 0.4 - d.corridor.depth + 2.4);
++    }
++    this.leaveOffer = null;
+     this.dialog.close();
+     this.ui.hidePanel();
+     this.interaction.locked = false;
+@@ -915,13 +923,53 @@
+     const inCorridor = p.z < -hd - 0.5 && Math.abs(p.x - door.x) < door.width / 2;
+     if (inCorridor) this.state.setFlag(`corridor.${d.id}.entered`, true);
+     const zEnd = -hd - 0.4 - d.corridor.depth;
+-    if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && p.z < zEnd - 0.9 && inCorridor) {
+-      this.changeRoom(d.next);
++    if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && inCorridor) {
++      if (p.z < zEnd - 0.9) {
++        this.changeRoom(d.next);
++      } else if (p.z < zEnd + 1.4) {
++        this._promptLeave(d.next); // approaching the point of no return: warn (staying steps the player back)
++      }
+     }
+   }
+ 
+   // ------------------------------------------------------------------ room transitions
+ 
++  /** One-way door warning. The room cannot be revisited; unfinished optional evidence here is lost for good. */
++  _promptLeave(next) {
++    if (this.mode !== 'playing') return;
++    const here = this.room.data.name;
++    this.leaveOffer = next;
++    this.mode = 'panel';
++    this.interaction.locked = true;
++    this.input.clear();
++    this.ui.hud.setPrompt(null);
++    this._releasePointer();
++    this.ui.showPanel({
++      tag: 'DOOR // ONE WAY',
++      title: `LEAVING ${here.toUpperCase()}`,
++      lines: [
++        'This is a one-way door. Once you go through, you cannot return to this room.',
++        'Optional evidence you have not found yet will be lost. Nothing in this room is needed to continue, and no life is at stake.',
++      ],
++      choices: [
++        { index: 0, text: 'Go through the door' },
++        { index: 1, text: 'Stay and keep looking' },
++      ],
++    });
++    this.sfx.blip();
++  }
++
++  _answerLeave(index) {
++    const next = this.leaveOffer;
++    if (index === 0) {
++      this.leaveOffer = null; // going through: not a "stay"
++      this.closePanel();
++      this.changeRoom(next);
++    } else if (index === 1) {
++      this.closePanel();
++    }
++  }
++
+   /** Fade out, build the next room, save a checkpoint there, fade in. */
+   changeRoom(next) {
+     if (this.mode === 'transition' || !ROOMS[next]) return;
+@@ -1013,7 +1061,7 @@
+       this.player.update(dt, idle, this.cameraCtl.yaw);
+       if (pressed('KeyE')) this.closePanel();
+       else if (pressed('KeyF')) this.beginPanelPuzzle();
+-      else if (this.dialog.active) {
++      else if (this.dialog.active || this.leaveOffer) {
+         for (let i = 0; i < 3; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
+       }
+     } else if (this.mode === 'transition') {
+
+--- a/src/core/SaveManager.js	2026-12-20 20:47:16.000000000 +0200
++++ b/src/core/SaveManager.js	2026-12-21 00:26:52.607183983 +0200
+@@ -83,6 +83,7 @@
+         attempts: isInt(p.attempts, 0, 9999) ? p.attempts : 0,
+         wrong: isInt(p.wrong, 0, 9999) ? p.wrong : 0,
+         hints: isInt(p.hints, 0, 9999) ? p.hints : 0,
++        ...(p.forgiven === true ? { forgiven: true } : {}),
+       };
+     }
+   }
+@@ -159,6 +160,7 @@
+   'journal:read',
+   'puzzle:completed',
+   'puzzle:wrong',
++  'puzzle:forgiven',
+   'puzzle:hint',
+   'code:digit',
+   'difficulty:changed',
+
+--- a/src/data/puzzles.js	2026-12-19 00:40:44.000000000 +0200
++++ b/src/data/puzzles.js	2026-12-21 00:26:52.606060304 +0200
+@@ -14,6 +14,7 @@
+     room: 'reception',
+     type: 'sequence',
+     mandatory: true,
++    forgiveFirstWrong: true, // the opening puzzle only: the first wrong symbol is free (see PuzzleManager.submit)
+     title: 'Cycle counter',
+     description: "Pod 07's cycle counter flashes a pattern. Repeat it on the keypad.",
+     trigger: 'pod-07',
+
+--- a/src/data/rooms.js	2026-12-19 00:45:36.000000000 +0200
++++ b/src/data/rooms.js	2026-12-21 00:26:52.607847898 +0200
+@@ -723,7 +723,7 @@
+         content: {
+           tag: 'LOCK // EXIT',
+           title: 'EXIT LOCK \u2014 OFFLINE',
+-          lines: ['A five-digit authorization lock. The display is dark.', 'There is a slot for an access chip.'],
++          lines: ['A five-digit authorization lock. The display is dark.', 'There is a slot for an access chip.', 'A line is etched beside the keypad: "In order of processing."'],
+         },
+         variants: [
+           {
+@@ -735,7 +735,7 @@
+             content: {
+               tag: 'LOCK // EXIT',
+               title: 'EXIT LOCK \u2014 READY',
+-              lines: ['All {digitTotal} authorization digits are on record.', 'Enter the code in the correct order.'],
++              lines: ['All {digitTotal} authorization digits are on record.', 'Enter the code in the correct order.', 'Processing order \u2014 the Observation Room recording described it.'],
+             },
+           },
+           {
+@@ -743,7 +743,7 @@
+             content: {
+               tag: 'LOCK // EXIT',
+               title: 'EXIT LOCK \u2014 AWAITING DIGITS',
+-              lines: ['The lock has power and is waiting for authorization digits.', '{digits} of {digitTotal} digits are on record.'],
++              lines: ['The lock has power and is waiting for authorization digits.', '{digits} of {digitTotal} digits are on record.', 'Digits are entered in processing order.'],
+             },
+           },
+         ],
+
+--- a/src/puzzles/PuzzleManager.js	2026-12-17 09:38:45.000000000 +0200
++++ b/src/puzzles/PuzzleManager.js	2026-12-21 00:26:52.606850965 +0200
+@@ -82,6 +82,14 @@
+       this.complete(id);
+       return res;
+     }
++    // The opening puzzle forgives its very first wrong answer, once per save. `forgiven` is persisted, so a refresh cannot reuse it.
++    if (def.forgiveFirstWrong && !ps.forgiven && ps.wrong === 0) {
++      ps.forgiven = true;
++      ps.wrong += 1;
++      this.bus.emit('puzzle:wrong', { id, mandatory: false, wrong: ps.wrong, forgiven: true });
++      this.bus.emit('puzzle:forgiven', { id });
++      return { ...res, forgiven: true, feedback: 'Pattern broken \u2014 no life lost. Watch it again.', lives: this.state.lives };
++    }
+     ps.wrong += 1;
+     this.bus.emit('puzzle:wrong', { id, mandatory: def.mandatory !== false, wrong: ps.wrong });
+     return { ...res, lives: this.state.lives };
+
+--- a/tests/e2e.mjs	2026-12-20 21:39:24.000000000 +0200
++++ b/tests/e2e.mjs	2026-12-21 00:27:31.945097857 +0200
+@@ -148,6 +148,30 @@
+   for (let i = 0; i < 16 && (await dbg()).mode === 'playing'; i++) await sim(0.5);
+   await page.keyboard.up('KeyW');
+   await page.keyboard.up('ShiftLeft');
++  await page.evaluate(() => window.__GENESIS__.input.clear());
++  // one-way door warning: first decline (stay), then walk again and accept
++  const dlg = async () => page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent, body: document.getElementById('panel-body').textContent, z: window.__GENESIS__.player.position.z }));
++  let s = await dlg();
++  if (s.mode === 'panel' && /LEAVING/.test(s.title)) {
++    check('one-way warning appears before the door and says the room cannot be revisited', /one-way/i.test(s.body) && /cannot return/i.test(s.body) && /optional evidence/i.test(s.body), s.body);
++    check('the warning offers two clickable choices', (await page.locator('#panel-choices button').count()) === 2);
++    const z0 = s.z;
++    await page.click('#panel-choices button[data-choice="1"]');
++    await sim(0.3);
++    const t = await dbg();
++    check('staying closes the warning, keeps the room and steps the player back from the door', t.mode === 'playing' && t.player.z > z0 + 0.5, `mode=${t.mode} z=${t.player.z} z0=${z0}`);
++    await page.evaluate(() => { window.__GENESIS__.cameraCtl.yaw = 0; });
++    await page.keyboard.down('KeyW');
++    for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.4);
++    await page.keyboard.up('KeyW');
++    await page.evaluate(() => window.__GENESIS__.input.clear());
++    check('walking up to the door again shows the warning again', (await dlg()).mode === 'panel');
++    await page.waitForTimeout(400);
++    await page.click('#panel-choices button[data-choice="0"]');
++    await sim(0.1);
++  } else {
++    check('one-way warning appeared', false, JSON.stringify(s));
++  }
+ }
+ async function intoNextRoom(from, to, roomName) {
+   await walkThroughCorridor();
+@@ -220,7 +244,12 @@
+   await page.waitForFunction(() => !document.querySelector('.sym-btn').disabled, null, { timeout: 15000 });
+   await page.click('.sym-btn[data-sym="0"]');
+   await sim(0.1);
+-  check('a wrong puzzle answer costs exactly one life', (await dbg()).lives === 4 && (await text('#lives')).length > 0);
++  check('the first wrong symbol of the opening puzzle is forgiven (still 5 lives)', (await dbg()).lives === 5);
++  check('a calm info note explains the forgiveness', (await text('#toasts')).includes('first mistake') || (await text('#pz-feedback')).includes('no life lost'));
++  await page.waitForFunction(() => !document.querySelector('.sym-btn').disabled, null, { timeout: 15000 });
++  await page.click('.sym-btn[data-sym="0"]');
++  await sim(0.1);
++  check('the second wrong answer costs exactly one life', (await dbg()).lives === 4 && (await text('#lives')).length > 0);
+   await solveSequence([1, 3, 0, 2, 3]);
+   await afterSolve();
+   s = await dbg();
+
+--- a/tests/phase2.mjs	2026-12-20 20:49:45.000000000 +0200
++++ b/tests/phase2.mjs	2026-12-21 00:27:22.361465289 +0200
+@@ -47,7 +47,7 @@
+   exit.setRoom({ data: { id: 'exit' }, setPropColor: (id, c) => (colors[id] = c), exitDoor: null });
+   const save = new SaveManager({ bus, state, known: knownIds(), storage, debounceMs: 0 });
+   const events = [];
+-  for (const e of ['puzzle:completed', 'puzzle:wrong', 'lives:changed', 'lives:depleted', 'code:digit', 'inventory:added', 'journal:added', 'difficulty:changed']) {
++  for (const e of ['puzzle:completed', 'puzzle:wrong', 'puzzle:forgiven', 'lives:changed', 'lives:depleted', 'code:digit', 'inventory:added', 'journal:added', 'difficulty:changed']) {
+     bus.on(e, (p) => events.push([e, p]));
+   }
+   return { bus, state, lives, codes, inventory, journal, difficulty, puzzles, objectives, hints, exit, colors, save, storage, settings, events };
+@@ -94,8 +94,14 @@
+   check('lives start at 5', w.state.lives === 5);
+   w.puzzles.submit('pz.pod-sequence', [SOL['pz.pod-sequence'][0]]);
+   check('a correct prefix (partial) costs nothing', w.state.lives === 5);
++  const firstWrong = w.puzzles.submit('pz.pod-sequence', [0]);
++  check('the first wrong symbol of the opening puzzle is forgiven (no life lost)', firstWrong.status === 'wrong' && firstWrong.forgiven === true && w.state.lives === 5 && count(w, 'puzzle:forgiven') === 1);
++  check('the forgiveness is recorded in the puzzle state (persisted)', w.state.puzzles['pz.pod-sequence'].forgiven === true && w.state.puzzles['pz.pod-sequence'].wrong === 1);
+   w.puzzles.submit('pz.pod-sequence', [0]);
+   check('a wrong mandatory answer costs exactly one life', w.state.lives === 4);
++  w.puzzles.submit('pz.pod-sequence', [0]);
++  check('the forgiveness is used only once', w.state.lives === 3 && count(w, 'puzzle:forgiven') === 1);
++  w.state.lives = 4; // keep the rest of this scenario unchanged
+   w.hints.requestFor(PUZZLES['pz.pod-sequence']);
+   w.bus.emit('hint:show', { kind: 'puzzle', id: 'pz.pod-sequence' });
+   w.state.setFlag('glass.examined');
+
+--- a/tests/phase3.mjs	2026-12-20 20:50:58.000000000 +0200
++++ b/tests/phase3.mjs	2026-12-21 00:27:43.134170724 +0200
+@@ -350,5 +350,30 @@
+   check('finishing the inspection group raises room:inspected for that room', rec.length === 1 && rec[0].room === 'testing' && w.state.getFlag('room.testing.inspected'));
+ }
+ 
++// ---------------------------------------------------------------- 9. Stage 0 decisions
++{
++  const w = world();
++  ['pod.inspected'].forEach((f) => w.state.setFlag(f));
++  const seq = PUZZLES['pz.pod-sequence'].config.sequence;
++  const wrongSym = (seq[0] + 1) % 4;
++  const r1 = w.puzzles.submit('pz.pod-sequence', [wrongSym]);
++  check('pod puzzle: first wrong symbol is free and flagged forgiven', r1.status === 'wrong' && r1.forgiven === true && w.state.lives === 5);
++  check('forgiveness message is calm and says no life was lost', /no life lost/i.test(r1.feedback));
++  w.save.flush();
++  const reloaded = world(w.storage);
++  reloaded.state.hydrate(reloaded.save.load().progress);
++  reloaded.state.setFlag('pod.inspected');
++  const r2 = reloaded.puzzles.submit('pz.pod-sequence', [wrongSym]);
++  check('after a refresh the forgiveness is not given again', !r2.forgiven && reloaded.state.lives === 4);
++  // no other puzzle forgives anything
++  const others = Object.values(PUZZLES).filter((p) => p.forgiveFirstWrong).map((p) => p.id);
++  check('only the opening puzzle forgives a first wrong answer', others.length === 1 && others[0] === 'pz.pod-sequence');
++  // exit chamber reminder: present, but never reveals the order
++  const lock = ROOMS.exit.interactables.find((i) => i.id === 'exit-lock');
++  const text = JSON.stringify([lock.content, ...lock.variants.map((v) => v.content)]);
++  check('exit lock shows a processing-order reminder', /processing order|order of processing/i.test(text));
++  check('the reminder does not reveal the code or the order', !/46813/.test(text) && !/admission.*calibration/i.test(text));
++}
++
+ console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');
+ process.exit(failures ? 1 : 0);

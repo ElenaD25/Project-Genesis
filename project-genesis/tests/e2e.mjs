@@ -148,6 +148,30 @@ async function walkThroughCorridor() {
   for (let i = 0; i < 16 && (await dbg()).mode === 'playing'; i++) await sim(0.5);
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
+  await page.evaluate(() => window.__GENESIS__.input.clear());
+  // one-way door warning: first decline (stay), then walk again and accept
+  const dlg = async () => page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent, body: document.getElementById('panel-body').textContent, z: window.__GENESIS__.player.position.z }));
+  let s = await dlg();
+  if (s.mode === 'panel' && /LEAVING/.test(s.title)) {
+    check('one-way warning appears before the door and says the room cannot be revisited', /one-way/i.test(s.body) && /cannot return/i.test(s.body) && /optional evidence/i.test(s.body), s.body);
+    check('the warning offers two clickable choices', (await page.locator('#panel-choices button').count()) === 2);
+    const z0 = s.z;
+    await page.click('#panel-choices button[data-choice="1"]');
+    await sim(0.3);
+    const t = await dbg();
+    check('staying closes the warning, keeps the room and steps the player back from the door', t.mode === 'playing' && t.player.z > z0 + 0.5, `mode=${t.mode} z=${t.player.z} z0=${z0}`);
+    await page.evaluate(() => { window.__GENESIS__.cameraCtl.yaw = 0; });
+    await page.keyboard.down('KeyW');
+    for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.4);
+    await page.keyboard.up('KeyW');
+    await page.evaluate(() => window.__GENESIS__.input.clear());
+    check('walking up to the door again shows the warning again', (await dlg()).mode === 'panel');
+    await page.waitForTimeout(400);
+    await page.click('#panel-choices button[data-choice="0"]');
+    await sim(0.1);
+  } else {
+    check('one-way warning appeared', false, JSON.stringify(s));
+  }
 }
 async function intoNextRoom(from, to, roomName) {
   await walkThroughCorridor();
@@ -220,7 +244,12 @@ await page.keyboard.up('ShiftLeft');
   await page.waitForFunction(() => !document.querySelector('.sym-btn').disabled, null, { timeout: 15000 });
   await page.click('.sym-btn[data-sym="0"]');
   await sim(0.1);
-  check('a wrong puzzle answer costs exactly one life', (await dbg()).lives === 4 && (await text('#lives')).length > 0);
+  check('the first wrong symbol of the opening puzzle is forgiven (still 5 lives)', (await dbg()).lives === 5);
+  check('a calm info note explains the forgiveness', (await text('#toasts')).includes('first mistake') || (await text('#pz-feedback')).includes('no life lost'));
+  await page.waitForFunction(() => !document.querySelector('.sym-btn').disabled, null, { timeout: 15000 });
+  await page.click('.sym-btn[data-sym="0"]');
+  await sim(0.1);
+  check('the second wrong answer costs exactly one life', (await dbg()).lives === 4 && (await text('#lives')).length > 0);
   await solveSequence([1, 3, 0, 2, 3]);
   await afterSolve();
   s = await dbg();

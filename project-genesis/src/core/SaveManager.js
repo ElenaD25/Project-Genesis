@@ -83,6 +83,7 @@ export function sanitizeProgress(raw, known = {}) {
         attempts: isInt(p.attempts, 0, 9999) ? p.attempts : 0,
         wrong: isInt(p.wrong, 0, 9999) ? p.wrong : 0,
         hints: isInt(p.hints, 0, 9999) ? p.hints : 0,
+        ...(p.forgiven === true ? { forgiven: true } : {}),
       };
     }
   }
@@ -159,6 +160,7 @@ const EVENTS = [
   'journal:read',
   'puzzle:completed',
   'puzzle:wrong',
+  'puzzle:forgiven',
   'puzzle:hint',
   'code:digit',
   'difficulty:changed',

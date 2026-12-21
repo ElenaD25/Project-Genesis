@@ -723,7 +723,7 @@ export const ROOMS = {
         content: {
           tag: 'LOCK // EXIT',
           title: 'EXIT LOCK \u2014 OFFLINE',
-          lines: ['A five-digit authorization lock. The display is dark.', 'There is a slot for an access chip.'],
+          lines: ['A five-digit authorization lock. The display is dark.', 'There is a slot for an access chip.', 'A line is etched beside the keypad: "In order of processing."'],
         },
         variants: [
           {
@@ -735,7 +735,7 @@ export const ROOMS = {
             content: {
               tag: 'LOCK // EXIT',
               title: 'EXIT LOCK \u2014 READY',
-              lines: ['All {digitTotal} authorization digits are on record.', 'Enter the code in the correct order.'],
+              lines: ['All {digitTotal} authorization digits are on record.', 'Enter the code in the correct order.', 'Processing order \u2014 the Observation Room recording described it.'],
             },
           },
           {
@@ -743,7 +743,7 @@ export const ROOMS = {
             content: {
               tag: 'LOCK // EXIT',
               title: 'EXIT LOCK \u2014 AWAITING DIGITS',
-              lines: ['The lock has power and is waiting for authorization digits.', '{digits} of {digitTotal} digits are on record.'],
+              lines: ['The lock has power and is waiting for authorization digits.', '{digits} of {digitTotal} digits are on record.', 'Digits are entered in processing order.'],
             },
           },
         ],

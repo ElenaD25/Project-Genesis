@@ -89,6 +89,14 @@ Known limitations / assumptions:
 - Mouse-look/pointer-lock was not exercised in headless tests (keyboard events and the game step were).
 - Audio is synthesized blips only.
 
+## Phase 3.1 - Stage 0 fixes (decided after the Phase 3 review)
+
+- **Forgiving first puzzle.** Only `pz.pod-sequence` (`forgiveFirstWrong: true`) forgives its first wrong symbol. No life is lost, a calm note says so, and `forgiven` is stored in the save so a refresh cannot reuse it. A Retry that restores an earlier checkpoint also restores the forgiveness, because it restores the puzzle state.
+- **Exit Chamber reminder.** The exit lock now says the digits go in processing order and, once powered, that the Observation Room recording described it. The order itself is still only on the Observation Room tape.
+- **One-way door warning.** About 1.4 m before the open end door of a room, a panel says the door is one-way, the room cannot be revisited and unfinished optional evidence will be lost. "Stay" (or E / ESC) steps the player back; "Go through" starts the transition. Keys 1 and 2 also work. No return doors were added.
+- Not changed: Ending A and Ending B.
+- Tested: `npm test` and the headless browser playthrough (162 checks). Not tested: a human playthrough, the wording and feel of the warning, whether the reminder is too subtle or too obvious.
+
 ## Phase 3 - THE ARRIVAL (four-room demo level)
 
 Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corridors. Each room is a 20x16 m template:

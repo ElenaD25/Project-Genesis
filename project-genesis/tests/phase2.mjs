@@ -47,7 +47,7 @@ function world({ setting = 'adaptive', storage = new MemoryStorage() } = {}) {
   exit.setRoom({ data: { id: 'exit' }, setPropColor: (id, c) => (colors[id] = c), exitDoor: null });
   const save = new SaveManager({ bus, state, known: knownIds(), storage, debounceMs: 0 });
   const events = [];
-  for (const e of ['puzzle:completed', 'puzzle:wrong', 'lives:changed', 'lives:depleted', 'code:digit', 'inventory:added', 'journal:added', 'difficulty:changed']) {
+  for (const e of ['puzzle:completed', 'puzzle:wrong', 'puzzle:forgiven', 'lives:changed', 'lives:depleted', 'code:digit', 'inventory:added', 'journal:added', 'difficulty:changed']) {
     bus.on(e, (p) => events.push([e, p]));
   }
   return { bus, state, lives, codes, inventory, journal, difficulty, puzzles, objectives, hints, exit, colors, save, storage, settings, events };
@@ -94,8 +94,14 @@ const ALL_INTERACTABLES = Object.values(ROOMS).flatMap((r) => r.interactables);
   check('lives start at 5', w.state.lives === 5);
   w.puzzles.submit('pz.pod-sequence', [SOL['pz.pod-sequence'][0]]);
   check('a correct prefix (partial) costs nothing', w.state.lives === 5);
+  const firstWrong = w.puzzles.submit('pz.pod-sequence', [0]);
+  check('the first wrong symbol of the opening puzzle is forgiven (no life lost)', firstWrong.status === 'wrong' && firstWrong.forgiven === true && w.state.lives === 5 && count(w, 'puzzle:forgiven') === 1);
+  check('the forgiveness is recorded in the puzzle state (persisted)', w.state.puzzles['pz.pod-sequence'].forgiven === true && w.state.puzzles['pz.pod-sequence'].wrong === 1);
   w.puzzles.submit('pz.pod-sequence', [0]);
   check('a wrong mandatory answer costs exactly one life', w.state.lives === 4);
+  w.puzzles.submit('pz.pod-sequence', [0]);
+  check('the forgiveness is used only once', w.state.lives === 3 && count(w, 'puzzle:forgiven') === 1);
+  w.state.lives = 4; // keep the rest of this scenario unchanged
   w.hints.requestFor(PUZZLES['pz.pod-sequence']);
   w.bus.emit('hint:show', { kind: 'puzzle', id: 'pz.pod-sequence' });
   w.state.setFlag('glass.examined');

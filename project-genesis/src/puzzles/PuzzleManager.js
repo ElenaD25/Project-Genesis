@@ -82,6 +82,14 @@ export class PuzzleManager {
       this.complete(id);
       return res;
     }
+    // The opening puzzle forgives its very first wrong answer, once per save. `forgiven` is persisted, so a refresh cannot reuse it.
+    if (def.forgiveFirstWrong && !ps.forgiven && ps.wrong === 0) {
+      ps.forgiven = true;
+      ps.wrong += 1;
+      this.bus.emit('puzzle:wrong', { id, mandatory: false, wrong: ps.wrong, forgiven: true });
+      this.bus.emit('puzzle:forgiven', { id });
+      return { ...res, forgiven: true, feedback: 'Pattern broken \u2014 no life lost. Watch it again.', lives: this.state.lives };
+    }
     ps.wrong += 1;
     this.bus.emit('puzzle:wrong', { id, mandatory: def.mandatory !== false, wrong: ps.wrong });
     return { ...res, lives: this.state.lives };

@@ -14,6 +14,7 @@ export const PUZZLES = {
     room: 'reception',
     type: 'sequence',
     mandatory: true,
+    forgiveFirstWrong: true, // the opening puzzle only: the first wrong symbol is free (see PuzzleManager.submit)
     title: 'Cycle counter',
     description: "Pod 07's cycle counter flashes a pattern. Repeat it on the keypad.",
     trigger: 'pod-07',

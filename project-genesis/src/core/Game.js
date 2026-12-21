@@ -371,6 +371,7 @@ export class Game {
       hud.toast('All five authorization digits are on record. The order is not stated on any of them.', 'nova', 8000);
     });
     this.bus.on('puzzle:wrong', () => this.sfx.error());
+    this.bus.on('puzzle:forgiven', () => hud.toast('NOVA: The first mistake on this puzzle is free. Take your time \u2014 no life was lost.', 'nova', 6500));
     this.bus.on('lives:changed', ({ lives, delta }) => {
       hud.setLives(lives, MAX_LIVES);
       if (delta < 0) hud.toast(`Lives remaining: ${lives}`, 'info', 3500);
@@ -511,6 +512,7 @@ export class Game {
 
   /** Picks answer `index` (0-based) of the open conversation. */
   chooseDialogue(index) {
+    if (this.mode === 'panel' && this.leaveOffer) return this._answerLeave(index);
     if (this.mode !== 'panel' || !this.dialog.active) return;
     const view = this.dialog.choose(index);
     if (view) {
@@ -735,6 +737,12 @@ export class Game {
   }
 
   closePanel() {
+    if (this.leaveOffer) {
+      // Closing the warning (button, E or ESC) means "stay": step back from the door so the player is not carried through it
+      const d = this.room.data;
+      this.player.teleport(d.door.x, -d.size.d / 2 - 0.4 - d.corridor.depth + 2.4);
+    }
+    this.leaveOffer = null;
     this.dialog.close();
     this.ui.hidePanel();
     this.interaction.locked = false;
@@ -915,12 +923,52 @@ export class Game {
     const inCorridor = p.z < -hd - 0.5 && Math.abs(p.x - door.x) < door.width / 2;
     if (inCorridor) this.state.setFlag(`corridor.${d.id}.entered`, true);
     const zEnd = -hd - 0.4 - d.corridor.depth;
-    if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && p.z < zEnd - 0.9 && inCorridor) {
-      this.changeRoom(d.next);
+    if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && inCorridor) {
+      if (p.z < zEnd - 0.9) {
+        this.changeRoom(d.next);
+      } else if (p.z < zEnd + 1.4) {
+        this._promptLeave(d.next); // approaching the point of no return: warn (staying steps the player back)
+      }
     }
   }
 
   // ------------------------------------------------------------------ room transitions
+
+  /** One-way door warning. The room cannot be revisited; unfinished optional evidence here is lost for good. */
+  _promptLeave(next) {
+    if (this.mode !== 'playing') return;
+    const here = this.room.data.name;
+    this.leaveOffer = next;
+    this.mode = 'panel';
+    this.interaction.locked = true;
+    this.input.clear();
+    this.ui.hud.setPrompt(null);
+    this._releasePointer();
+    this.ui.showPanel({
+      tag: 'DOOR // ONE WAY',
+      title: `LEAVING ${here.toUpperCase()}`,
+      lines: [
+        'This is a one-way door. Once you go through, you cannot return to this room.',
+        'Optional evidence you have not found yet will be lost. Nothing in this room is needed to continue, and no life is at stake.',
+      ],
+      choices: [
+        { index: 0, text: 'Go through the door' },
+        { index: 1, text: 'Stay and keep looking' },
+      ],
+    });
+    this.sfx.blip();
+  }
+
+  _answerLeave(index) {
+    const next = this.leaveOffer;
+    if (index === 0) {
+      this.leaveOffer = null; // going through: not a "stay"
+      this.closePanel();
+      this.changeRoom(next);
+    } else if (index === 1) {
+      this.closePanel();
+    }
+  }
 
   /** Fade out, build the next room, save a checkpoint there, fade in. */
   changeRoom(next) {
@@ -1013,7 +1061,7 @@ export class Game {
       this.player.update(dt, idle, this.cameraCtl.yaw);
       if (pressed('KeyE')) this.closePanel();
       else if (pressed('KeyF')) this.beginPanelPuzzle();
-      else if (this.dialog.active) {
+      else if (this.dialog.active || this.leaveOffer) {
         for (let i = 0; i < 3; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
       }
     } else if (this.mode === 'transition') {
