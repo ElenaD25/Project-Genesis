@@ -25,6 +25,33 @@ export const MILD = ['blackout', 'steer', 'lives'];
 export const HARSH = ['stare', 'vision', 'tilt', 'freeze', 'blackout', 'slow'];
 export const secondsOf = (kind) => PUNISHMENTS[kind].seconds ?? DURATION;
 
+/**
+ * What a body out of control does to the player's steering, `t` seconds into the punishment.
+ *  turn: radians the direction of walking is off; forward / strafe: added to the player's own input (they move the
+ *  player even with no key held); look: radians per second the view drifts away by itself.
+ */
+export function unsteadiness(kind, t) {
+  if (kind === 'tilt') {
+    // Long slow waves: the floor seems to lean one way, then the other
+    return {
+      turn: 0.75 * Math.sin(t * 0.9) + 0.35 * Math.sin(t * 2.3 + 1),
+      forward: 0.3 * Math.sin(t * 1.1 + 2),
+      strafe: 0.5 * Math.sin(t * 0.7),
+      look: 0.45 * Math.sin(t * 0.8 + 0.5),
+    };
+  }
+  if (kind === 'freeze') {
+    // Twitches: a sudden stagger in a random direction, a moment of control, the next one
+    const n = Math.floor(t / 0.8);
+    const rnd = (k) => { const x = Math.sin((n + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+    if (t - n * 0.8 < 0.4) {
+      const a = rnd(1) * Math.PI * 2;
+      return { turn: (rnd(2) - 0.5) * 2.4, forward: 1.1 * Math.cos(a), strafe: 1.1 * Math.sin(a), look: (n % 2 ? -1 : 1) * (0.7 + rnd(3)) };
+    }
+  }
+  return { turn: 0, forward: 0, strafe: 0, look: 0 };
+}
+
 export class Punishments {
   constructor({ on = {}, say = () => {} } = {}) {
     this.on = on;

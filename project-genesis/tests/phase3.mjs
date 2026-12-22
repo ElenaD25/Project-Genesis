@@ -12,7 +12,7 @@ import { JournalManager } from '../src/investigation/JournalManager.js';
 import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
 import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
 import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
-import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf } from '../src/narrative/Punishments.js';
+import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf, unsteadiness } from '../src/narrative/Punishments.js';
 import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
 import { GlassShadow, FigureBehind, APPEARS, STAYS } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
@@ -308,6 +308,20 @@ const SOL = {
     const b = w5.dialog.choose(1);
     return a.topic === 'subjects' && b.topic === 'subjects' && a.lines[0] !== b.lines[0] && w5.dialog.choose(0).topic === null;
   })());
+
+  // Vertigo and seizures: the player can hardly steer, but is not carried away in one direction
+  for (const kind of ['tilt', 'freeze']) {
+    let off = 0; let push = 0; let sx = 0; let sz = 0; let yaw = 0; let far = 0;
+    for (let i = 0; i < 1800; i++) {
+      const u = unsteadiness(kind, i / 60);
+      if (Math.abs(u.turn) > 0.3) off++;
+      if (Math.hypot(u.forward, u.strafe) > 0.2) push++;
+      sx += u.strafe / 1800; sz += u.forward / 1800; yaw += u.look / 60; far = Math.max(far, Math.abs(yaw));
+    }
+    check(`${kind}: walking goes astray for much of the time`, off > 500 && push > 800, `off ${off}, pushed ${push} of 1800`);
+    check(`${kind}: no lasting pull to one side, and the view does not spin`, Math.hypot(sx, sz) < 0.25 && far < 2.5, `pull ${Math.hypot(sx, sz).toFixed(2)} yaw ${far.toFixed(2)}`);
+  }
+  check('other punishments leave the steering alone', Object.values(unsteadiness('slow', 3)).every((v) => v === 0));
 
   // The figure behind the glass
   const glassProp = ROOMS.reception.props.find((p) => p.id === ROOMS.reception.shadow.glass);

@@ -59,7 +59,7 @@
     <div id="start" class="overlay">
       <div class="title-block">
         <h1>PROJECT <span>GENESIS</span></h1>
-        <p class="tagline">You were invited to take part in an experiment.<br />You were never told what was being tested.</p>
+        <p class="tagline">You volunteered for an experiment.<br />You were never told what was being tested.</p>
         <div class="menu">
           <button id="menu-continue" class="btn" disabled>CONTINUE</button>
           <button id="menu-new" class="btn">NEW GAME</button>
@@ -152,15 +152,27 @@
     <div id="fade"></div>
     <div id="intro" class="hidden">
       <i></i><i></i>
-      <div id="intro-invite" class="hidden">
+      <div id="intro-form" class="hidden">
         <div class="from">GENESIS CORPORATION</div>
-        <h2>INVITATION</h2>
-        <p>You have been selected to take part in a cognitive evaluation.</p>
+        <h2>APPLICATION</h2>
+        <dl>
+          <dt>Name</dt><dd><s aria-label="blacked out"></s></dd>
+          <dt>Lives alone</dt><dd>Yes</dd>
+          <dt>Who would look for you?</dt><dd>No one</dd>
+          <dt>Terms (412 pages)</dt><dd>Accepted</dd>
+        </dl>
+        <div class="send"><span>SUBMIT</span><b>APPLICATION SENT</b></div>
+      </div>
+      <div id="intro-letter" class="hidden">
+        <div class="from">GENESIS CORPORATION</div>
+        <h2>ADMISSION</h2>
+        <p>Congratulations. Your application to the Genesis Project has been accepted.</p>
         <dl>
           <dt>Year</dt><dd>2089</dd>
           <dt>Duration</dt><dd>One day</dd>
           <dt>Purpose of the test</dt><dd><s aria-label="blacked out"></s></dd>
         </dl>
+        <p>Please come alone.</p>
       </div>
       <div id="intro-elapsed" class="hidden">TIME ELAPSED: <b>NOT DISCLOSED</b></div>
       <p id="intro-line"></p>

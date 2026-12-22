@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { INTRO } from '../data/intro.js';
 import { lerpAngle } from '../player/PlayerController.js';
+import { HomeSet, HOME } from '../world/HomeSet.js';
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => clamp01(x) ** 2 * (3 - 2 * clamp01(x));
@@ -10,10 +11,11 @@ const OVERRUN = 6; // seconds a shot may wait for NOVA to finish speaking
 const POD = { x: -7, y: 0.3, z: 5.5 };
 const EAST = Math.PI / 2; // out of the pod
 /** Where the player takes over. */
-export const HANDOVER = { x: -3.2, z: 5, facing: Math.PI, yaw: 0 };
+// Turned towards the room (the desk and the terminal), with the glass partition off to the left, out of view
+export const HANDOVER = { x: -3.2, z: 5, facing: Math.PI - 0.6, yaw: -0.6 };
 
 /**
- * Plays data/intro.js in the Reception Room with the real avatar, pod and lights.
+ * Plays data/intro.js in the Reception Room with the real avatar, pod and lights; it begins in the player's living room.
  * The game calls update() before and film() after its own camera has moved. `onEnd` runs once, also when skipped.
  */
 export class Intro {
@@ -24,6 +26,8 @@ export class Intro {
     this.group = room.group;
     this.glassY = this.glass.position.y;
     this.glassH = this.glass.geometry.parameters.height;
+    this.home = new HomeSet();
+    this.group.add(this.home.group);
     this.cam = new THREE.PerspectiveCamera();
     this.look = new THREE.Vector3();
     this.blend = 1; // 1 = the intro's camera, 0 = the player's
@@ -48,7 +52,10 @@ export class Intro {
     if (!this.shot) return this.end();
     this.ui.introShot(this.shot);
     this.setFade(1);
-    this.env.power = this.shot.memory ? MEMORY : 0; // each time has its own light, from the first frame
+    if (!['advert', 'apply'].includes(this.shot.id)) this._leaveHome();
+    this.model.body.rotation.set(0, 0, 0);
+    this.model.body.position.z = 0;
+    this.env.power = this.shot.light ?? (this.shot.memory ? MEMORY : 0); // each time has its own light, from the first frame
     this.env.setPower(this.env.power);
   }
 
@@ -87,6 +94,7 @@ export class Intro {
   end() {
     if (this.over) return;
     this.over = true;
+    this._leaveHome();
     this._glass(0);
     for (const m of this.lamps) {
       m.material.emissive.setHex(m.userData.baseEmissive);
@@ -98,6 +106,7 @@ export class Intro {
       for (const s of this.mist.children) s.material.dispose();
     }
     this.model.body.rotation.set(0, 0, 0);
+    this.model.body.position.z = 0;
     this.env.setPower(1);
     this.voice.stopConversation();
     this.setFade(0);
@@ -152,6 +161,37 @@ export class Intro {
   _follow(height) {
     const p = this.player.position;
     this.look.set(p.x, p.y + height, p.z);
+  }
+
+  _leaveHome() {
+    this.home?.dispose();
+    this.home = null;
+  }
+
+  /** On the sofa, feet on the low table. `lean` = how far forward, towards the screen. */
+  _sit(dt, lean) {
+    this.player.pose(HOME.x, -0.33, HOME.z - 0.45, 0, 0, dt);
+    this.model.legL.rotation.x = this.model.legR.rotation.x = -1.5;
+    this.model.armL.rotation.x = this.model.armR.rotation.x = -0.5 - lean;
+    this.model.body.rotation.x = lean * 0.6;
+    this.model.body.position.z = -lean * 0.45; // bend at the hips, not at the feet
+  }
+
+  _advert(t, dt) {
+    this._sit(dt, 0.4 * smooth((t - 7.6) / 1.6)); // the call for volunteers gets their attention
+    this.home.draw(t);
+    this._cue('jingle', t > 0.3, () => this.sfx.hint());
+    this._camera([HOME.x + 1.5, 1.9, HOME.z - 3.1], [HOME.x + 0.8, 1.65, HOME.z - 1.8], t / 12);
+    this.look.set(HOME.x + 0.1, 1.5, HOME.z + 3);
+  }
+
+  _apply(t, dt) {
+    this._sit(dt, 0.4 + 0.03 * Math.sin(t * 5) * (t < 6.5 ? 1 : 0));
+    this.home.draw(8 + t);
+    for (const at of [1.8, 2.9, 4.2, 5.4]) this._cue(`field${at}`, t > at, () => this.sfx.blip());
+    this._cue('sent', t > 6.8, () => this.sfx.complete());
+    this._camera([HOME.x - 1.5, 1.45, HOME.z + 2.1], [HOME.x - 1.2, 1.4, HOME.z + 1.8], t / 10);
+    this.look.set(HOME.x + 1.15, 1.05, HOME.z - 0.5);
   }
 
   _arrival(t, dt) {

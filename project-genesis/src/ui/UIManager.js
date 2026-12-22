@@ -112,7 +112,7 @@ export class UIManager {
     this.$('intro').classList.toggle('hidden', !shot);
     this.$('app').classList.toggle('memory', !!shot?.memory);
     this.$('intro-line').textContent = '';
-    for (const c of ['invite', 'elapsed']) this.$(`intro-${c}`).classList.toggle('hidden', shot?.card !== c);
+    for (const c of ['form', 'letter', 'elapsed']) this.$(`intro-${c}`).classList.toggle('hidden', shot?.card !== c);
   }
 
   introLine(text) {

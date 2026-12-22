@@ -110,15 +110,18 @@ Observation Room (the "processing sequence"), so the player has to find and appl
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
 a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
 After each reply the other answers can be tried too; only the first answer counts towards the ending.
-**Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here, told by NOVA, and ends
+**Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here (the advertisement on television,
+the application, the letter of admission, the arrival), told by NOVA, and ends
 with the first steps out of the pod, where the player takes over. Space, Enter or Esc skips it; Continue and Retry do not play it.
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
 player's system and can be chosen or switched off in Settings; the text is always shown.
 **Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.
 **Punishments** (`src/narrative/Punishments.js`): an unwanted question brings exactly one punishment when the panel is closed,
 lasting 30 seconds or its own `seconds` (power off, reversed steering, a false life count, vertigo on an icy floor...). Questions about the other
-subjects or the figure draw from the harsher list, and so does looking for the figure for more than three seconds.
+subjects or the figure draw from the harsher list, and so does looking for the figure for more than three seconds (only once the player has noticed her, and never
+in the first 15 seconds after the player gets control).
 A new one replaces the old one. Lives and progress are never touched.
+Vertigo and seizures also disturb the steering and the view (`unsteadiness`).
 **The shadow** (`src/world/GlassShadow.js`): a figure follows the player behind the glass in the Reception and Observation
 rooms, in short irregular glimpses, and is gone when the player comes close. Once seen, NOVA can be asked about it, and denies it every time.
 While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).

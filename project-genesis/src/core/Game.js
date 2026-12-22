@@ -35,7 +35,7 @@ import { DIALOGUES } from '../data/dialogue.js';
 import { NovaVoice } from '../audio/NovaVoice.js';
 import { FigureBehind } from '../world/GlassShadow.js';
 import { GRIP, ICE } from '../player/PlayerController.js';
-import { Punishments, PUNISHMENTS, secondsOf } from '../narrative/Punishments.js';
+import { Punishments, PUNISHMENTS, secondsOf, unsteadiness } from '../narrative/Punishments.js';
 
 /** What NOVA says when she catches the player looking for the woman in the glass. */
 const CAUGHT = [
@@ -78,6 +78,8 @@ export function knownIds() {
   };
 }
 
+const CALM = 15; // seconds of grace after the player gets control, before NOVA watches for staring at the glass
+
 /**
  * Game owns the loop and wires systems together through the EventBus.
  * Modes: menu | intro | playing | panel (inspecting / dialogue) | puzzle | inventory | journal | paused | cutscene | transition | gameover | ending
@@ -103,6 +105,7 @@ export class Game {
     this._posTimer = 0;
     this._roll = 0; // camera tilt (a punishment)
     this._caught = 0; // times NOVA caught the player looking for the figure
+    this._calm = 0; // seconds before NOVA starts watching where the player looks
     this._returnMode = 'playing';
     this.transition = null;
     this.fadeEl = document.getElementById('fade');
@@ -638,6 +641,7 @@ export class Game {
     this.ui.hud.setVisible(true);
     this.input.clear();
     this.mode = 'playing';
+    this._calm = CALM;
     if (lock) this._requestLock();
   }
 
@@ -1126,6 +1130,7 @@ export class Game {
         this.fadeEl.style.opacity = '0';
         this.transition = null;
         this.mode = 'playing';
+        this._calm = CALM;
         this.interaction.locked = false;
         this.input.clear();
         const n = this.objectives.counts();
@@ -1173,6 +1178,13 @@ export class Game {
       if (this.punish.is('steer')) {
         axis.forward *= -1;
         axis.strafe *= -1;
+      }
+      if (this.punish.active === 'tilt' || this.punish.active === 'freeze') {
+        const u = unsteadiness(this.punish.active, secondsOf(this.punish.active) - this.punish.left);
+        const { forward, strafe } = axis;
+        axis.forward = forward * Math.cos(u.turn) - strafe * Math.sin(u.turn) + u.forward;
+        axis.strafe = forward * Math.sin(u.turn) + strafe * Math.cos(u.turn) + u.strafe;
+        this.cameraCtl.yaw += u.look * dt;
       }
       const pace = this.punish.holding ? 0 : this.punish.is('slow') ? 0.35 : 1;
       if (pace < 1) {
@@ -1260,8 +1272,11 @@ export class Game {
     if (!shadow || ['menu', 'paused', 'intro'].includes(this.mode)) return;
     if (this.punish.active === 'blackout') shadow.vanish(3); // she is not behind the glass now
     shadow.update(dt, this.player.position);
-    // Staring at her for too long: NOVA notices. Not while a punishment is already running.
-    if (this.mode === 'playing' && !this.punish.active && !this.punish.waiting) {
+    // Staring at her for too long: NOVA notices. Not while a punishment is already running, not before the player
+    // has noticed her (the first look is innocent), and not in the first moments after arriving
+    if (this.mode === 'playing') this._calm = Math.max(0, this._calm - dt);
+    const noticed = this.state.getFlag(`shadow.${this.room.data.id}.seen`);
+    if (this.mode === 'playing' && noticed && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
       if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
         this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
         shadow.vanish(8);

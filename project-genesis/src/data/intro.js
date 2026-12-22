@@ -2,17 +2,38 @@
  * The opening, told by NOVA. Each shot lasts `dur` seconds (longer if she is still speaking) and is staged by the
  * method of the same name in narrative/Intro.js.
  *  lines:  shown as subtitles and spoken, each at `at` seconds or as soon as the line before it is finished.
- *  memory: the washed-out look of the past.   black: no picture.   card: which card of #intro is on screen.
+ *  memory: the washed-out look of the past.   light: level of light, if not the usual one.
+ *  black: no picture.   card: which card of #intro is on screen.
  */
 export const INTRO = [
   {
-    id: 'invitation',
+    id: 'advert',
+    dur: 12,
+    light: 1.4,
+    lines: [
+      { at: 0.9, text: 'What is your mind truly capable of?' }, // the voice of the advertisement, which is also hers
+      { at: 4.4, text: 'The Genesis Project. We are looking for you.' },
+      { at: 8.4, text: 'Apply today.' },
+    ],
+  },
+  {
+    id: 'apply',
+    dur: 10.5,
+    light: 1.4,
+    card: 'form',
+    lines: [
+      { at: 0.8, text: 'You saw it on television, and you applied that same night.' },
+      { at: 6, text: 'Nobody forced you, Subject 07.' },
+    ],
+  },
+  {
+    id: 'letter',
     dur: 9,
     black: true,
-    card: 'invite',
+    card: 'letter',
     lines: [
-      { at: 1.2, text: 'You received an invitation. One evaluation. One day.' },
-      { at: 5.4, text: 'You accepted. Nobody forced you, Subject 07.' },
+      { at: 1.2, text: 'Then the letter came. You had been admitted.' },
+      { at: 5.2, text: 'One evaluation. One day. You were so proud.' },
     ],
   },
   {

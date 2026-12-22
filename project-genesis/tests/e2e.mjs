@@ -214,12 +214,27 @@ check('a new game opens with the intro, without the HUD', s.mode === 'intro' && 
 await shot('01b-intro');
 // Shots wait for NOVA's voice, which does not run faster with the simulation: allow for the longest wait
 const introShot = () => page.evaluate(() => window.__GENESIS__.intro?.shot.id);
-for (let i = 0; i < 60 && !['wake', undefined].includes(await introShot()); i++) await sim(2);
+for (let i = 0; i < 90 && !['wake', undefined].includes(await introShot()); i++) await sim(2);
 check('the intro reaches the pod in the present', (await introShot()) === 'wake');
 for (let i = 0; i < 20 && (await dbg()).mode === 'intro'; i++) await sim(2);
 s = await dbg();
 check('after the intro the player has control, out of the pod', !(await visible('#intro')) && (await visible('#hud')) && s.player.x > -4 && s.player.y < 0.01, JSON.stringify(s.player));
 check('the intro leaves the pod closed and the lights on', await page.evaluate(() => { const g = window.__GENESIS__; const p = g.room.props.get('pod-glass'); return p.scale.y === 1 && Math.abs(p.position.y - 1.5) < 1e-6 && g.env.powerTarget === 1 && document.getElementById('fade').style.opacity === '0' && g.model.body.rotation.x === 0; }));
+
+{
+  // Standing where the intro leaves the player, looking ahead at the glass: no punishment for that
+  const r = await page.evaluate(() => {
+    const g = window.__GENESIS__;
+    const realTick = g.tick;
+    g.tick = () => {};
+    let seen = -1;
+    for (let i = 0; i < 12 * 60; i++) { g.step(1 / 60); if (seen < 0 && g.state.getFlag('shadow.reception.seen')) seen = i / 60; }
+    const quiet = !g.punish.active && !g.punish.waiting;
+    g.tick = realTick;
+    return { quiet, seen, room: g.state.room };
+  });
+  check('after the intro, looking ahead at the glass is not punished', r.quiet, JSON.stringify(r));
+}
 
 // --- pause and resume, also after a visit to the settings
 for (const viaSettings of [false, true]) {
@@ -236,7 +251,9 @@ s = await dbg();
 check('new game: playing in the Reception Room with 5 lives', s.mode === 'playing' && s.room === 'reception' && s.lives === 5);
 check('HUD code counter shows 0/5', (await text('#code-count')) === '0/5');
 
-// --- basic movement and collision still work
+// --- basic movement and collision still work (facing north, along the room)
+await page.evaluate(() => { window.__GENESIS__.cameraCtl.yaw = 0; });
+s = await dbg();
 const z0 = s.player.z;
 await page.keyboard.down('KeyW');
 await sim(0.7);
