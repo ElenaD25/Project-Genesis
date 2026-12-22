@@ -17,6 +17,48 @@ export const VISITOR_LOG = [
 ];
 
 export const JOURNAL = {
+  'jr.clock': {
+    id: 'jr.clock',
+    category: 'observation',
+    title: 'Stopped clock',
+    text: 'A wall clock in the Reception Room, stopped at 04:17. The second hand twitches, but it never moves on.',
+  },
+  'jr.arrival-record': {
+    id: 'jr.arrival-record',
+    category: 'document',
+    title: 'Arrival record',
+    text: 'The entry panel accepted 04:17 as your time of arrival, then printed one more line: ARRIVAL No. 4.\n\nYou remember arriving once.',
+  },
+  'jr.locker': {
+    id: 'jr.locker',
+    category: 'observation',
+    title: 'Supply locker',
+    text: 'Inside: spare uniforms, all numbered 05, and a cup with a chipped rim. Somebody lived in the Testing Room for 238 days.',
+  },
+  'jr.station-pattern': {
+    id: 'jr.station-pattern',
+    category: 'observation',
+    title: 'Reference pattern 7',
+    text: 'The station monitor shows the reference pattern, displayed mirrored, left to right:\n\n\u25A0 \u25A0 \u25A1 \u25A1\n\u25A1 \u25A0 \u25A1 \u25A0\n\u25A0 \u25A1 \u25A1 \u25A1\n\u25A1 \u25A1 \u25A0 \u25A0',
+  },
+  'jr.test-table': {
+    id: 'jr.test-table',
+    category: 'document',
+    title: 'Test table result',
+    text: 'Under the tiles, a line of print: RECALL NORMAL. COMPLIANCE UNDER REVIEW.',
+  },
+  'jr.circuit': {
+    id: 'jr.circuit',
+    category: 'observation',
+    title: 'Circuit board',
+    text: 'When the circuit closed, a single word lit up under the glass of the table: AGAIN.',
+  },
+  'jr.vent-note': {
+    id: 'jr.vent-note',
+    category: 'document',
+    title: 'Note in the vent',
+    text: '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 S."',
+  },
   'jr.nova-welcome': {
     id: 'jr.nova-welcome',
     category: 'recording',
@@ -85,14 +127,14 @@ export const JOURNAL = {
     category: 'document',
     title: 'Subject 05 \u2014 notebook',
     optional: true,
-    text: 'A small notebook, hidden under the floor panel.\n\n"Day 3. They keep telling me I arrived this morning. I have counted the meals. It was not this morning.\n\nDay 5. NOVA is kind. NOVA is always kind. It never answers a question with an answer.\n\nDay 6. If you read this: the tall woman in the glass is not a reflection."',
+    text: 'A small notebook, hidden under the floor panel.\n\n"Day 3. They keep telling me I arrived this morning. I have counted the meals. It was not this morning.\n\nDay 5. NOVA is kind. NOVA is always kind. It never answers a question with an answer.\n\nDay 6. If you read this: the one in the glass is not a reflection. It looks like you."',
   },
   'jr.tally': {
     id: 'jr.tally',
     category: 'observation',
     title: 'Tally marks',
     optional: true,
-    text: 'Hundreds of tally marks scratched into the wall, in groups of five. The last group has only three lines. Someone stopped counting here.',
+    text: 'Tally marks scratched into the wall, in groups of five: forty-seven full groups, and a last group of only three lines. Someone stopped counting here.',
   },
 
   // ---------------- Observation Room ----------------
@@ -106,7 +148,7 @@ export const JOURNAL = {
     id: 'jr.cells',
     category: 'observation',
     title: 'Observation cells',
-    text: 'Three glass cells line the east wall. Each has a nameplate: SUBJECT 03, SUBJECT 04, SUBJECT 06. The cells are empty, but the beds are made and a cup stands beside one of them.\n\nPrevious subjects existed. They were here, and not very long ago.',
+    text: 'Three glass cells line the east wall. From north to south their nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06. The cells are empty, but the beds are made and a cup stands beside one of them.\n\nPrevious subjects existed. They were here, and not very long ago.',
   },
   'jr.rec-processing': {
     id: 'jr.rec-processing',

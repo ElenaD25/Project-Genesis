@@ -92,6 +92,62 @@ const terminalProps = (id, x, z, color = 0x22d3ee) => [
   glow(`${id}-screen`, [x, 1.4, z - 0.12], [0.8, 0.5, 0.05], color, 1.1, { rot: [0.35, 0, 0] }),
 ];
 
+/**
+ * A glass pane on a wall (wall: north | south | east | west, `at`: where along it). The figure appears in these panes,
+ * one at a time (world/GlassShadow.js). Returns the glass and its thin glowing frame.
+ */
+const wallGlass = (id, wall, at, color = 0x22d3ee) => {
+  const ns = wall === 'north' || wall === 'south';
+  const w = ns ? (wall === 'north' ? -7.92 : 7.92) : wall === 'west' ? -9.92 : 9.92;
+  const pos = (y) => (ns ? [at, y, w] : [w, y, at]);
+  const size = (h, t) => (ns ? [1.5, h, t] : [t, h, 1.5]);
+  return [
+    { ...glass(id, pos(1.5), size(2.4, 0.05), { collide: false, opacity: 0.28, emissiveIntensity: 0.12 }), wall, shadowOffset: 0.04 },
+    glow(`${id}-frame-top`, pos(2.73), size(0.05, 0.07), color, 1.2),
+    glow(`${id}-frame-bottom`, pos(0.27), size(0.05, 0.07), color, 1.2),
+  ];
+};
+
+/**
+ * Something Subject 06 left behind. It only appears once the player chose to stay in the room at the one-way door
+ * (flag stay.<room>), and goes into the inventory for Chapter 2.
+ */
+const s6Note = (n, room, x, z, item, label, lines) => ({
+  prop: glow(`s6-note-${n}`, [x, 0.03, z], [0.32, 0.03, 0.24], 0xffc857, 0.9, { appearsWith: `stay.${room}` }),
+  interactable: {
+    id: `s6-note-${n}`,
+    label,
+    prompt: 'Pick up',
+    pos: [x, z],
+    radius: 1.4,
+    indicatorY: 0.8,
+    hidden: true,
+    appearsWith: `stay.${room}`,
+    highlight: [`s6-note-${n}`],
+    setsFlag: `s6.note.${n}`,
+    effects: [{ type: 'giveItem', id: item }, { type: 'hideProp', id: `s6-note-${n}` }, { type: 'disable' }],
+    content: { tag: 'SUBJECT 06 // LEFT BEHIND', title: label.toUpperCase(), lines: [...lines, 'You keep it. It may matter later.'] },
+  },
+});
+const NOTES = {
+  reception: [
+    s6Note(1, 'reception', 8.7, 7.0, 'item.s6-photo', 'Torn photograph', ['A photograph, torn in half and folded small.', 'Two people in front of this building. One face is scratched out. The other looks like you.']),
+    s6Note(2, 'reception', 2.4, -6.8, 'item.s6-map-b1', 'Map fragment', ['A hand-drawn map of a level under this one, marked B1.', 'Most of it is missing.']),
+    s6Note(3, 'reception', -9.2, -2.0, 'item.s6-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 06 — CYCLE 3.']),
+  ],
+  testing: [
+    s6Note(4, 'testing', -9.2, 6.8, 'item.s6-map-b2', 'Map fragment', ['Another piece of the hand-drawn map. This one is marked B2.', 'An arrow points at a wall and says: "door".']),
+    s6Note(5, 'testing', 9.2, 1.5, 'item.s6-capsules', 'Unmarked capsules', ['Three blue capsules in foil.', 'On the back, in the same handwriting: "Do not take them. This is how they make you forget."']),
+    s6Note(6, 'testing', 6.5, -7.2, 'item.s6-keycard-half', 'Half a keycard', ['Half of a keycard, snapped clean. The other half is somewhere else.']),
+  ],
+  observation: [
+    s6Note(7, 'observation', -2.2, 7.3, 'item.s6-map-b3', 'Map fragment', ['The last piece of the map: B3. The three pieces fit together.', 'At the bottom, circled twice: "ME".']),
+    s6Note(8, 'observation', 5.9, -4.5, 'item.s6-recorder', 'Pocket recorder', ['A pocket recorder with a dead battery.', 'A label on it: "FOR 07. PLAY WHEN YOU ARE OUTSIDE."']),
+    s6Note(9, 'observation', -9.2, 0.0, 'item.s6-letter', 'Sealed letter', ['An envelope: "To 07, from 06." It is sealed.', 'Not yet, says a note on the back.']),
+  ],
+};
+const notes = (room) => ({ props: NOTES[room].map((n) => n.prop), interactables: NOTES[room].map((n) => n.interactable) });
+
 const NOVA = 'TERMINAL // RECEPTION';
 
 export const ROOMS = {
@@ -107,7 +163,8 @@ export const ROOMS = {
     flagColors: [{ flag: 'terminal.read', prop: 'terminal-screen', color: 0x34f5a1 }],
     door: { id: 'door-01', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.reception.inspected' },
     corridor: CORRIDOR(['TESTING ROOM', 'AREA CLEARANCE REQUIRED'], 'testing'),
-    shadow: { glass: 'glass-partition', offset: 0.15 },
+    shadow: { glass: ['glass-partition', 'pane-r1', 'pane-r2', 'pane-r3', 'pane-r4'] },
+    gentle: true, // the first room: NOVA is still all kindness here, no punishments
 
     props: [
       solid('desk', [0, 0.55, -5.6], [6, 1.1, 1.1]),
@@ -135,7 +192,7 @@ export const ROOMS = {
       },
       { id: 'pod-cap', pos: [-7, 2.85, 5.5], radius: 1.0, height: 0.3, shape: 'cylinder', color: 0x1a1a2c },
 
-      glass('glass-partition', [-4.5, 1.5, -1], [0.1, 3, 6]),
+      { ...glass('glass-partition', [-4.5, 1.5, -1], [0.1, 3, 6]), shadowOffset: 0.15 },
       glow('glass-frame-top', [-4.5, 3.05, -1], [0.2, 0.1, 6.1], 0x22d3ee, 1.0),
       glow('glass-etch', [-4.43, 1.6, -1.4], [0.01, 0.7, 1.8], 0xff2bd6, 0.25, { opacity: 0.35 }),
 
@@ -151,6 +208,17 @@ export const ROOMS = {
         height: 0.01,
         opacity: 0.25,
       }),
+
+      // A wall clock that stopped at 04:17, and the keypad beside the entrance that asks for the time
+      { id: 'clock-face', pos: [9.95, 2.6, -5], radius: 0.38, height: 0.05, shape: 'cylinder', color: 0xe8e6ff, emissive: 0xe8e6ff, emissiveIntensity: 0.35, rot: [0, 0, Math.PI / 2] },
+      { id: 'clock-hour', pos: [9.91, 2.6 + 0.09 * Math.cos(2.243), -5 + 0.09 * Math.sin(2.243)], size: [0.02, 0.18, 0.035], color: 0x14141f, rot: [2.243, 0, 0] },
+      { id: 'clock-minute', pos: [9.9, 2.6 + 0.14 * Math.cos(1.78), -5 + 0.14 * Math.sin(1.78)], size: [0.02, 0.28, 0.025], color: 0x14141f, rot: [1.78, 0, 0] },
+      glow('entry-keypad', [1.9, 1.4, 7.93], [0.35, 0.5, 0.05], 0xff3b6b, 1.0),
+      ...wallGlass('pane-r1', 'east', 1),
+      ...wallGlass('pane-r2', 'south', -3.5),
+      ...wallGlass('pane-r3', 'north', 4),
+      ...wallGlass('pane-r4', 'west', -5),
+      ...notes('reception').props,
 
       doorPanel(),
       exitStatus(),
@@ -306,6 +374,36 @@ export const ROOMS = {
           ],
         },
       },
+      {
+        id: 'wall-clock',
+        label: 'Wall Clock',
+        prompt: 'Look at clock',
+        pos: [9.1, -5],
+        radius: 2.0,
+        indicatorY: 3.2,
+        highlight: ['clock-face'],
+        setsFlag: 'clock.seen',
+        journal: 'jr.clock',
+        content: {
+          tag: 'OBJECT // OBSERVATION',
+          title: 'WALL CLOCK',
+          lines: ['The clock stopped at 04:17.', 'The second hand twitches, but it never moves on.'],
+        },
+      },
+      {
+        id: 'entry-panel',
+        label: 'Entry Panel',
+        prompt: 'Use panel',
+        pos: [1.9, 7.1],
+        radius: 1.5,
+        indicatorY: 2.0,
+        highlight: ['entry-keypad'],
+        setsFlag: 'entry.inspected',
+        puzzle: 'pz.arrival-clock',
+        content: { tag: 'PANEL // ARRIVALS', title: 'ARRIVAL RECORD', lines: ['ARRIVAL TIME OF SUBJECT 07: NOT RECORDED.', 'Please enter the time of arrival.'] },
+        variants: [{ requires: ['puzzle.pz.arrival-clock.done'], content: { tag: 'PANEL // ARRIVALS', title: 'ARRIVAL RECORD', lines: ['ARRIVAL TIME OF SUBJECT 07: 04:17.', 'ARRIVAL No. 4.'] } }],
+      },
+      ...notes('reception').interactables,
       doorPanelInteractable('DOOR 01', 'Proceed to the Testing Room.', 'room.reception.inspected'),
     ],
   },
@@ -322,6 +420,15 @@ export const ROOMS = {
     flagColors: [{ flag: 'dlg.testing-brief.done', prop: 'brief-terminal-screen', color: 0x34f5a1 }],
     door: { id: 'door-02', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.testing.inspected' },
     corridor: CORRIDOR(['OBSERVATION ROOM', 'AREA CLEARANCE REQUIRED'], 'observation'),
+    shadow: { glass: ['pane-t1', 'pane-t2', 'pane-t3', 'pane-t4'] },
+    // Subject 06, whispering from the glass: hints for this room
+    whispers: [
+      'The lamps remember. Read them from the top.',
+      'I counted my days on the wall. Count all of them.',
+      'The monitor lies about left and right. Mirror it.',
+      'Two, three, five, nine. Each step doubles.',
+      'Do not trust the voice in the terminals.',
+    ],
 
     props: [
       entryFrame(),
@@ -348,6 +455,19 @@ export const ROOMS = {
       // Hidden compartment under a floor panel, tally marks on the south wall
       glow('hatch', [6.5, 0.025, 4.5], [1.1, 0.04, 1.1], 0x22d3ee, 0.15, { color: 0x2a2a44 }),
       glow('tally', [8, 1.5, 7.93], [1.6, 1.0, 0.04], 0xff2bd6, 0.15, { color: 0x14141f }),
+
+      // More tests: the supply locker, the memory station, the station monitor and the aptitude screen
+      solid('supply-locker-body', [4.5, 1.0, 7.55], [1.0, 2.0, 0.6], 0x20203a),
+      glow('locker-light', [4.5, 1.6, 7.23], [0.3, 0.12, 0.04], 0xff3b6b, 1.2),
+      glow('station-0-ring', [-3.5, 0.82, -3], [0.9, 0.04, 0.9], 0xffa63d, 1.2, { shape: 'cylinder', radius: 0.62, height: 0.04 }),
+      glow('station-1-screen', [5, 1.15, -4.62], [0.7, 0.45, 0.05], 0x22d3ee, 1.0, { rot: [-0.3, 0, 0] }),
+      solid('aptitude-screen-base', [-1.5, 0.55, -7.2], [0.9, 1.1, 0.6], 0x1a1a2c, { emissive: 0xa855f7, emissiveIntensity: 0.12 }),
+      glow('aptitude-screen-display', [-1.5, 1.4, -7.0], [0.8, 0.5, 0.05], 0xa855f7, 1.1, { rot: [-0.35, 0, 0] }),
+      ...wallGlass('pane-t1', 'east', 3, 0x34f5a1),
+      ...wallGlass('pane-t2', 'north', 3, 0x34f5a1),
+      ...wallGlass('pane-t3', 'south', -6.5, 0x34f5a1),
+      ...wallGlass('pane-t4', 'west', -6, 0x34f5a1),
+      ...notes('testing').props,
 
       doorPanel(),
       exitStatus(),
@@ -462,9 +582,74 @@ export const ROOMS = {
         content: {
           tag: 'OBJECT // OPTIONAL',
           title: 'TALLY MARKS',
-          lines: ['Hundreds of tally marks, in groups of five, scratched into the wall.', 'The last group has only three lines.'],
+          lines: ['Tally marks, scratched into the wall in groups of five.', 'You count forty-seven full groups. The last group has only three lines.'],
         },
       },
+      {
+        id: 'supply-locker',
+        label: 'Supply Locker',
+        prompt: 'Try locker',
+        pos: [4.5, 6.7],
+        radius: 1.6,
+        indicatorY: 2.4,
+        highlight: ['supply-locker-body'],
+        puzzle: 'pz.days-lock',
+        content: { tag: 'OBJECT // LOCKER', title: 'SUPPLY LOCKER', lines: ['A tall locker with a three-digit lock. The dial is labelled DAYS.'] },
+        variants: [{ requires: ['puzzle.pz.days-lock.done'], content: { tag: 'OBJECT // LOCKER', title: 'SUPPLY LOCKER', lines: ['Spare uniforms, all numbered 05. Somebody lived here for a long time.'] } }],
+      },
+      {
+        id: 'memory-station',
+        label: 'Memory Station',
+        prompt: 'Use station',
+        pos: [-3.5, -1.9],
+        radius: 1.6,
+        indicatorY: 1.6,
+        highlight: ['station-0'],
+        puzzle: 'pz.memory-station',
+        content: { tag: 'STATION // RECALL', title: 'MEMORY STATION', lines: ['A standard recall test. Symbols will light in order.'] },
+        variants: [{ requires: ['puzzle.pz.memory-station.done'], content: { tag: 'STATION // RECALL', title: 'MEMORY STATION', lines: ['RECALL: WITHIN EXPECTED RANGE.'] } }],
+      },
+      {
+        id: 'station-monitor',
+        label: 'Station Monitor',
+        prompt: 'Read monitor',
+        pos: [5, -3.9],
+        radius: 1.7,
+        indicatorY: 1.9,
+        highlight: ['station-1-screen'],
+        setsFlag: 'station.viewed',
+        journal: 'jr.station-pattern',
+        content: {
+          tag: 'MONITOR // REFERENCE',
+          title: 'REFERENCE PATTERN 7',
+          lines: ['DISPLAYED MIRRORED, LEFT TO RIGHT.', '\u25A0 \u25A0 \u25A1 \u25A1', '\u25A1 \u25A0 \u25A1 \u25A0', '\u25A0 \u25A1 \u25A1 \u25A1', '\u25A1 \u25A1 \u25A0 \u25A0'],
+        },
+      },
+      {
+        id: 'test-grid',
+        label: 'Test Table',
+        prompt: 'Use table',
+        pos: [2, 0.2],
+        radius: 1.8,
+        indicatorY: 1.6,
+        highlight: ['test-table-top'],
+        puzzle: 'pz.station-pattern',
+        content: { tag: 'TABLE // PATTERN', title: 'TEST TABLE', lines: ['Sixteen tiles are set into the table, all dark.', 'A label: LOAD REFERENCE PATTERN 7.'] },
+        variants: [{ requires: ['puzzle.pz.station-pattern.done'], content: { tag: 'TABLE // PATTERN', title: 'TEST TABLE', lines: ['The pattern is accepted and the tiles glow green.'] } }],
+      },
+      {
+        id: 'aptitude-screen',
+        label: 'Aptitude Screen',
+        prompt: 'Use screen',
+        pos: [-1.5, -6.1],
+        radius: 1.6,
+        indicatorY: 2.2,
+        highlight: ['aptitude-screen-base'],
+        puzzle: 'pz.number-series',
+        content: { tag: 'TERMINAL // APTITUDE', title: 'COGNITIVE BATTERY', lines: ['One question remains unanswered.'] },
+        variants: [{ requires: ['puzzle.pz.number-series.done'], content: { tag: 'TERMINAL // APTITUDE', title: 'COGNITIVE BATTERY', lines: ['All questions answered. Results sent to NOVA.'] } }],
+      },
+      ...notes('testing').interactables,
       doorPanelInteractable('DOOR 02', 'Proceed to the Observation Room.', 'room.testing.inspected'),
     ],
   },
@@ -481,12 +666,19 @@ export const ROOMS = {
     flagColors: [{ flag: 'records.read', prop: 'records-console-screen', color: 0x34f5a1 }],
     door: { id: 'door-03', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.observation.inspected' },
     corridor: CORRIDOR(['EXIT CHAMBER', 'FINAL AUTHORIZATION'], 'exit'),
-    shadow: { glass: 'cell-glass', offset: 0.5 },
+    shadow: { glass: ['cell-glass', 'pane-o1', 'pane-o2', 'pane-o3'] },
+    whispers: [
+      'I left you a note in the vent. Low, by the door.',
+      'Read the files. One of us never left.',
+      'Never two pink dots in a row.',
+      'North to south. Our numbers.',
+      'She watches the cells. Let her think you are calm.',
+    ],
 
     props: [
       entryFrame(),
       // East: observation cells behind glass
-      glass('cell-glass', [6.5, 1.5, 0], [0.1, 3, 12]),
+      { ...glass('cell-glass', [6.5, 1.5, 0], [0.1, 3, 12]), shadowOffset: 0.5 },
       glow('cell-frame-top', [6.5, 3.05, 0], [0.2, 0.1, 12.1], 0xff3b6b, 1.0),
       ...[-4, 0, 4].flatMap((z, i) => [
         { id: `cell-bed-${i}`, pos: [8.8, 0.3, z], size: [1.8, 0.5, 1.0], color: 0x20203a },
@@ -510,6 +702,22 @@ export const ROOMS = {
       { id: 'bench-obs', pos: [3, 0.25, 6.5], size: [2.6, 0.5, 0.7], color: 0x20203a, collide: true },
       glow('recorder-s03', [3.2, 0.56, 6.5], [0.3, 0.1, 0.2], 0xa855f7, 1.0),
 
+      // More to solve: the circuit table, camera feeds, a vent, the vitals monitor, a signal console, the audit and the cell control
+      solid('dot-table', [0.5, 0.5, 2.0], [2.0, 1.0, 1.2]),
+      glow('dot-table-top', [0.5, 1.03, 2.0], [2.05, 0.04, 1.25], 0xff2bd6, 1.0),
+      glow('camera-panel-body', [-9.9, 1.4, 5.2], [0.1, 0.8, 1.0], 0xff2bd6, 0.5),
+      glow('vent-grille', [-5.5, 0.35, 7.93], [0.8, 0.35, 0.05], 0x8888aa, 0.12, { color: 0x2a2a44 }),
+      solid('vitals-base', [5.7, 0.55, 4.8], [0.6, 1.1, 0.6], 0x1a1a2c),
+      glow('vitals-screen', [5.38, 1.35, 4.8], [0.05, 0.45, 0.55], 0xff3b6b, 1.0),
+      solid('signal-base', [-3.6, 0.55, -7.3], [0.8, 1.1, 0.5], 0x1a1a2c),
+      glow('signal-screen', [-3.6, 1.3, -7.02], [0.6, 0.4, 0.05], 0xa855f7, 1.0),
+      glow('audit-panel', [1.8, 1.4, -7.93], [0.5, 0.6, 0.05], 0xffa63d, 1.0),
+      glow('cell-control-body', [5.5, 1.4, 7.93], [0.5, 0.6, 0.05], 0xff3b6b, 1.0),
+      ...wallGlass('pane-o1', 'north', -1, 0xff3b6b),
+      ...wallGlass('pane-o2', 'south', -3.5, 0xff3b6b),
+      ...wallGlass('pane-o3', 'west', -6.5, 0xff3b6b),
+      ...notes('observation').props,
+
       doorPanel(),
       exitStatus(),
     ],
@@ -529,7 +737,7 @@ export const ROOMS = {
           tag: 'OBSERVATION // CELLS',
           title: 'THREE EMPTY CELLS',
           lines: [
-            'Three glass cells line the east wall. Nameplates: SUBJECT 03, SUBJECT 04, SUBJECT 06.',
+            'Three glass cells line the east wall. From north to south, the nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06.',
             'The cells are empty but lived in. The beds are made and a cup stands beside one of them.',
             'Other people were here. Not long ago.',
           ],
@@ -679,6 +887,103 @@ export const ROOMS = {
         dialogue: 'dlg.observation-intercom',
         content: { tag: 'INTERCOM // NOVA', title: 'NOVA', lines: ['The intercom crackles.'] },
       },
+      {
+        id: 'dot-table',
+        label: 'Circuit Table',
+        prompt: 'Examine table',
+        pos: [0.5, 3.1],
+        radius: 1.7,
+        indicatorY: 1.6,
+        highlight: ['dot-table-top'],
+        puzzle: 'pz.dots',
+        content: { tag: 'TABLE // CIRCUIT', title: 'CIRCUIT BOARD', lines: ['Sixteen contacts are set into the table, some of them pink.', 'A card beside them lists the rules for closing the circuit.'] },
+        variants: [{ requires: ['puzzle.pz.dots.done'], content: { tag: 'TABLE // CIRCUIT', title: 'CIRCUIT BOARD', lines: ['The circuit is closed. One word glows under the glass: AGAIN.'] } }],
+      },
+      {
+        id: 'camera-panel',
+        label: 'Camera Panel',
+        prompt: 'Use panel',
+        pos: [-9.0, 5.2],
+        radius: 1.7,
+        indicatorY: 2.2,
+        highlight: ['camera-panel-body'],
+        puzzle: 'pz.camera-feeds',
+        content: { tag: 'PANEL // CAMERAS', title: 'CAMERA FEEDS', lines: ['Five switches, one per camera feed. All of them are off.'] },
+        variants: [{ requires: ['puzzle.pz.camera-feeds.done'], content: { tag: 'PANEL // CAMERAS', title: 'CAMERA FEEDS', lines: ['The cells are being watched again.'] } }],
+      },
+      {
+        id: 'vent',
+        label: 'Loose Vent',
+        prompt: 'Pull the grille',
+        pos: [-5.5, 7.1],
+        radius: 1.4,
+        indicatorY: 0.9,
+        hidden: true,
+        highlight: ['vent-grille'],
+        setsFlag: 'vent.found',
+        journal: 'jr.vent-note',
+        effects: [{ type: 'slideProp', id: 'vent-grille', delta: [0, 0, -0.3] }, { type: 'disable' }],
+        content: {
+          tag: 'OBJECT // HIDDEN',
+          title: 'NOTE IN THE VENT',
+          lines: ['Behind the grille, a folded note:', '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 S."'],
+        },
+      },
+      {
+        id: 'vitals-monitor',
+        label: 'Vitals Monitor',
+        prompt: 'Use monitor',
+        pos: [4.8, 4.8],
+        radius: 1.5,
+        indicatorY: 2.0,
+        highlight: ['vitals-base'],
+        setsFlag: 'monitor.inspected',
+        puzzle: 'pz.vitals-dials',
+        content: { tag: 'MONITOR // VITALS', title: 'VITALS MONITOR', lines: ['A vitals monitor for the cells, locked with three symbol rings.'] },
+        variants: [
+          {
+            requires: ['puzzle.pz.vitals-dials.done'],
+            content: { tag: 'MONITOR // VITALS', title: 'VITALS MONITOR', lines: ['Three lines of vitals. Two are flat. One still has a pulse, and it is not coming from a cell.'] },
+          },
+        ],
+      },
+      {
+        id: 'signal-console',
+        label: 'Signal Console',
+        prompt: 'Use console',
+        pos: [-3.6, -6.3],
+        radius: 1.5,
+        indicatorY: 2.0,
+        highlight: ['signal-base'],
+        puzzle: 'pz.heartbeat',
+        content: { tag: 'CONSOLE // SIGNAL', title: 'SIGNAL CONSOLE', lines: ['The last signal received from the cells is stuck on the screen.'] },
+        variants: [{ requires: ['puzzle.pz.heartbeat.done'], content: { tag: 'CONSOLE // SIGNAL', title: 'SIGNAL CONSOLE', lines: ['Signal cleared.'] } }],
+      },
+      {
+        id: 'audit-panel',
+        label: 'Audit Panel',
+        prompt: 'Use panel',
+        pos: [1.8, -7.1],
+        radius: 1.4,
+        indicatorY: 2.1,
+        highlight: ['audit-panel'],
+        puzzle: 'pz.missing-subject',
+        content: { tag: 'PANEL // AUDIT', title: 'OCCUPANCY AUDIT', lines: ['The audit cannot close while a record is open.'] },
+        variants: [{ requires: ['puzzle.pz.missing-subject.done'], content: { tag: 'PANEL // AUDIT', title: 'OCCUPANCY AUDIT', lines: ['AUDIT CLOSED. SUBJECT 04: STILL PRESENT.'] } }],
+      },
+      {
+        id: 'cell-control',
+        label: 'Cell Control',
+        prompt: 'Use control',
+        pos: [5.5, 7.1],
+        radius: 1.4,
+        indicatorY: 2.1,
+        highlight: ['cell-control-body'],
+        puzzle: 'pz.cell-release',
+        content: { tag: 'PANEL // CELLS', title: 'CELL CONTROL', lines: ['A keypad for the cells behind the glass.'] },
+        variants: [{ requires: ['puzzle.pz.cell-release.done'], content: { tag: 'PANEL // CELLS', title: 'CELL CONTROL', lines: ['OCCUPANTS CONFIRMED. The cells stay locked anyway.'] } }],
+      },
+      ...notes('observation').interactables,
       doorPanelInteractable('DOOR 03', 'Proceed to the Exit Chamber.', 'room.observation.inspected'),
     ],
   },
@@ -694,6 +999,12 @@ export const ROOMS = {
     flagColors: [],
     door: { id: 'door-final', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'exit.unlocked' },
     corridor: CORRIDOR(['EXIT', 'AUTHORIZED'], null),
+    shadow: { glass: ['pane-x1', 'pane-x2', 'pane-x3', 'pane-x4'] },
+    whispers: [
+      'Six came before you. I was the last.',
+      'One, two, three. Follow the numbers on the floor.',
+      'You are not the first to reach this door. Be the first to leave.',
+    ],
     lock: { pips: ['lock-pip-0', 'lock-pip-1', 'lock-pip-2', 'lock-pip-3', 'lock-pip-4'], status: 'lock-status' },
 
     props: [
@@ -710,6 +1021,14 @@ export const ROOMS = {
         [-7, -3],
         [7, -3],
       ]),
+      // The power grid in the floor and the pedestal with the last question
+      glow('power-floor-plate', [5, 0.03, 3], [1.6, 0.04, 1.2], 0xff3b6b, 0.9),
+      solid('pedestal', [-4, 0.5, -5], [0.5, 1.0, 0.5], 0x1a1a2c),
+      glow('pedestal-top', [-4, 1.02, -5], [0.56, 0.04, 0.56], 0xa855f7, 1.2),
+      ...wallGlass('pane-x1', 'north', 3, 0xf2f2ff),
+      ...wallGlass('pane-x2', 'south', 4, 0xf2f2ff),
+      ...wallGlass('pane-x3', 'west', 4.5, 0xf2f2ff),
+      ...wallGlass('pane-x4', 'east', 0, 0xf2f2ff),
       doorPanel(),
       exitStatus(),
     ],
@@ -783,6 +1102,30 @@ export const ROOMS = {
             'Beside it, in different handwriting: "you are not the first to reach this door."',
           ],
         },
+      },
+      {
+        id: 'power-floor',
+        label: 'Floor Grid',
+        prompt: 'Route power',
+        pos: [5, 3],
+        radius: 1.7,
+        indicatorY: 1.0,
+        highlight: ['power-floor-plate'],
+        puzzle: 'pz.power-grid',
+        content: { tag: 'GRID // POWER', title: 'FLOOR GRID', lines: ['A grid of contacts in the floor. The exit lock draws its power through here.'] },
+        variants: [{ requires: ['puzzle.pz.power-grid.done'], content: { tag: 'GRID // POWER', title: 'FLOOR GRID', lines: ['Power is routed to the lock.'] } }],
+      },
+      {
+        id: 'pedestal',
+        label: 'Pedestal',
+        prompt: 'Read plate',
+        pos: [-4, -4.2],
+        radius: 1.5,
+        indicatorY: 1.8,
+        highlight: ['pedestal'],
+        puzzle: 'pz.last-question',
+        content: { tag: 'OBJECT // PEDESTAL', title: 'THE LAST QUESTION', lines: ['A plate on the pedestal: "Before you leave, answer truthfully."'] },
+        variants: [{ requires: ['puzzle.pz.last-question.done'], content: { tag: 'OBJECT // PEDESTAL', title: 'THE LAST QUESTION', lines: ['"Truthfully," it said. You wonder if NOVA ever was.'] } }],
       },
       doorPanelInteractable('FINAL DOOR', 'The exit is open.', 'exit.unlocked'),
     ],

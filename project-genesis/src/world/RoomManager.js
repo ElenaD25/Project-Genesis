@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ROOMS } from '../data/rooms.js';
 import { buildColliders, buildInteractables, corridorBounds, doorBounds, exitBounds, WALL_VISUAL } from './RoomLogic.js';
 import { DoorController } from './DoorController.js';
-import { GlassShadow } from './GlassShadow.js';
+import { GlassShadow, GlassFigures } from './GlassShadow.js';
 
 function makeGridTexture() {
   const c = document.createElement('canvas');
@@ -171,9 +171,13 @@ export class RoomManager {
       this.props.set(p.id, mesh);
     }
 
+    // Props that only appear later (what Subject 06 left behind) start hidden; Game shows them when their flag is set
+    for (const p of data.props) if (p.appearsWith) this.setPropVisible(p.id, false);
+
+    // The figure in the glass: one pane at a time, across all the panes of the room
     if (data.shadow) {
-      const { glass, ...opts } = data.shadow;
-      this.shadow = new GlassShadow({ glass: data.props.find((p) => p.id === glass), ...opts }).addTo(group);
+      const panes = data.shadow.glass.map((id) => new GlassShadow({ glass: data.props.find((p) => p.id === id) }));
+      this.shadow = new GlassFigures(panes, { onAppear: (pane) => this.bus.emit('shadow:appeared', { room: data.id, pane }) }).addTo(group);
     }
 
     this.colliders = buildColliders(data);

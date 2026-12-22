@@ -1,4 +1,4 @@
-import { MAX_LIVES, defaultProgress } from './GameState.js';
+import { MAX_LIVES, START_COINS, defaultProgress } from './GameState.js';
 
 export const SAVE_VERSION = 1;
 export const SAVE_KEY = 'genesis.save';
@@ -68,6 +68,7 @@ export function sanitizeProgress(raw, known = {}) {
     for (const [k, v] of Object.entries(raw.flags)) if (v === true && k.length <= 80) out.flags[k] = true;
   }
   out.lives = isInt(raw.lives, 0, MAX_LIVES) ? raw.lives : MAX_LIVES;
+  out.coins = isInt(raw.coins, 0, 999) ? raw.coins : START_COINS; // saves from before the coins: the starting purse
   out.inventory = strArr(raw.inventory, known.items);
   out.usedItems = strArr(raw.usedItems, known.items).filter((i) => out.inventory.includes(i));
   out.journal = strArr(raw.journal, known.journal);
@@ -154,6 +155,7 @@ export function migrate(save) {
 const EVENTS = [
   'state:flag',
   'lives:changed',
+  'coins:changed',
   'inventory:added',
   'inventory:used',
   'journal:added',

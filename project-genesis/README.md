@@ -19,7 +19,7 @@ npm run preview    # serve dist/ on http://localhost:4173
 | Mouse | Look (click the game to capture the mouse) |
 | Shift | Run |
 | E | Interact / close panel |
-| H | Hint for the current task (press again for stronger hints) |
+| H | Hint for the current task or puzzle (press again for stronger hints; in a puzzle, extra hints cost a Genesis coin) |
 | M | Mute / unmute sound |
 | Esc | Close panel / pause / resume |
 
@@ -36,7 +36,7 @@ node tests/e2e.mjs http://localhost:4173/ ./screenshots   # Phase 3 playthrough
 ## Gameplay in Phase 1
 
 - **Tracker (top right):** 4 required inspection tasks + 1 optional clue. One task (the access chip) stays hidden until the visitor log reveals it.
-- **Hints:** `H` gives hint 1/3, 2/3, 3/3 for the current task. If you make no progress for a while NOVA offers a gentle suggestion (stages 1-2 only). Hints never cost anything.
+- **Hints:** `H` gives hint 1/3, 2/3, 3/3 for the current task. If you make no progress for a while NOVA offers a gentle suggestion (stages 1-2 only). (Phase 1 rule; see Genesis coins below for puzzle hints.)
 - **Inspection complete:** banner + NOVA message + chime, then a short cutscene shows Door 01 sliding open. A corridor behind it is the placeholder for the Testing Room.
 
 ## Structure
@@ -75,7 +75,7 @@ Implemented and tested (`npm test`: 60 Phase 1 + Phase 2 logic checks; `node tes
 - Digits + code: each mandatory puzzle awards one digit; the UI lists them by source, never in code order and never the full code. Code order = `LEVEL.codeOrder` (answer for this level: 4183).
 - Inventory (I) and journal (J, unread badges, optional/restricted entries feed the narrative state for Phase 3 endings).
 - Hint system: 3 progressive free hints per puzzle (H), NOVA offers stage 1 if the player is stuck.
-- Adaptive difficulty (guided/standard/expert), silent; Settings > Guidance can pin it.
+- Adaptive assistance, silent: it can ease things (guided) but never makes the puzzles harder (no automatic expert). Settings > Guidance can pin a profile, expert included.
 - Exit controller: chip powers the lock, pips show collected digits, correct code opens the exit door -> level-complete screen.
 - Save system (LocalStorage, versioned, validated, corrupt saves set aside), autosave, Continue after refresh, separate settings record.
 - Menus: Main menu (Continue/New Game/Settings/Credits), pause, game over, level complete.
@@ -103,8 +103,13 @@ Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corrido
 finish its inspection and the north door opens; solve its mandatory puzzles and the exit door at the end of the
 corridor opens (green status light). Walking through it fades to the next room, where a checkpoint is saved.
 
-**Puzzles (6 mandatory, 5 types):** pod memory sequence, chip hunt (hidden object), calibration switches, maintenance
-dials, record-order deduction, final keypad. Each of the first five awards one digit; the exit code has 5 digits.
+**Puzzles (20 mandatory, 9 types):** Reception 3, Testing Room 6, Observation Room 8, Exit Chamber 3 (with the keypad).
+Types: sequence, order, dial, switches, keypad, discovery, plus combination locks (`combo`), multiple choice (`choice`),
+tile patterns (`cells`) and connect-the-dots (`dots`: one unbroken line through every dot, start ring to black dot,
+only up/down/left/right, plus a rule per board: never join two pink dots / pass the numbers in order). Each new puzzle
+needs a clue found in its room first (the clock, the tally, the station monitor, the vent, the cell nameplates, the
+S04 file, the wall of names). Five of them award the digits of the 5-digit exit code; the others award none, but a
+wrong answer to any mandatory puzzle costs a life like before.
 **Code order:** the digits are listed by where they were found, never in code order. The order is spoken on a tape in the
 Observation Room (the "processing sequence"), so the player has to find and apply it.
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
@@ -116,25 +121,45 @@ with the first steps out of the pod, where the player takes over. Space, Enter o
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
 player's system and can be chosen or switched off in Settings; the text is always shown.
 **Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.
-**Punishments** (`src/narrative/Punishments.js`): an unwanted question brings exactly one punishment when the panel is closed,
-lasting 30 seconds or its own `seconds` (power off, reversed steering, a false life count, vertigo on an icy floor...). Questions about the other
-subjects or the figure draw from the harsher list, and so does looking for the figure for more than three seconds (only once the player has noticed her, and never
-in the first 15 seconds after the player gets control).
+**Punishments** (`src/narrative/Punishments.js`): an unwanted question brings exactly one punishment when the panel is closed.
+Durations: blurred sight 10 s, watched 5 s, vertigo 10 s, seizures 10 s, power off 15 s, disoriented 13 s, exhausted 10 s
+(walking at a fifth of the pace), false life count 30 s. Questions about the other subjects or the figure draw from the
+harsher list, and so does looking for the figure for more than three seconds (only once the player has noticed it, and
+never in the first 15 seconds after the player gets control).
+**The first room is gentle** (`gentle: true` on the Reception): no punishments, no strikes, no staring catch, and NOVA's
+face stays calm or merely evasive there. Her other face shows from the Testing Room on.
 A new one replaces the old one. Lives and progress are never touched.
 Vertigo and seizures also disturb the steering and the view (`unsteadiness`).
-**The shadow** (`src/world/GlassShadow.js`): a figure follows the player behind the glass in the Reception and Observation
-rooms, in short irregular glimpses, and is gone when the player comes close. Once seen, NOVA can be asked about it, and denies it every time.
+**The shadow** (`src/world/GlassShadow.js`): a figure shaped like the player's own avatar follows the player behind the glass, in short
+irregular glimpses, and is gone when the player comes close. Every room has three or four glass panes on its walls
+(`wallGlass` in `rooms.js`, listed in `shadow.glass`); `GlassFigures` keeps the figure in one pane at a time and moves it to
+another pane near the player (one in view if possible) after each glimpse. Once seen, NOVA can be asked about it, and denies it every time.
+**Subject 06** whispers from the Testing Room on (`whispers` in each room): each time the figure appears, at most every 25 s,
+a quiet line in another voice with a breath sound, shown as a gold toast. These are the hints Subject 06 left behind.
+**Left behind for Chapter 2:** at a one-way door, choosing to stay makes three of Subject 06's things appear low in
+that room (Reception, Testing, Observation: 9 in all). Picked up, they go into the inventory as gold items marked for
+Chapter 2 (`chapter2: true` in `items.js`), are kept in the save, and are counted on the ending screen.
 While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
 answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.
-**Lives/hints:** unchanged (5 lives, only a wrong mandatory answer or wrong final code costs one, hints are free).
+**Lives:** unchanged (5 lives, only a wrong mandatory answer or wrong final code costs one).
+**Hints and Genesis coins** (`src/progression/HintManager.js`, `CoinManager.js`): every puzzle has 3 free hints and 2 extra
+hints. An extra hint costs 1 Genesis coin; the first press offers it ("Press H again"), the second press within 8 s buys it.
+The player starts with 5 coins and earns 1 for every room cleared; the coins are shown next to the lives and kept in
+the save (a Retry restores the room checkpoint, coins included). Task hints (where to go) stay free. No hint, free or
+extra, gives the answer away: they point to the clue and explain the method (a test checks for codes, answer options
+and lists of symbols, switch states or moves in every hint).
+**Voices:** NOVA and Subject 06 are never heard together. A whisper waits until NOVA has finished (up to 15 s); if NOVA
+starts speaking during a whisper, the whisper and its breath sound stop. Choosing to go straight through a one-way door
+silences any whisper there and then. The figure shows itself less often: glimpses of 1.5-3.5 s, 7-16 s apart.
 **Saves:** per-room checkpoint. Retry returns to the start of the current room with full lives; earlier rooms stay solved.
 Continue restores room, position, narrative choices and, once finished, the ending screen.
 
 ### Tested
 - `npm test`: Phase 1-3 logic (data integrity across all rooms, puzzles, room progress, dialogue, ending rule, both
-  endings through a scripted playthrough, save/load of ending and choices).
+  endings through a scripted playthrough, save/load of ending and choices, punishment durations, the dots rules and
+  that each board has only one or two solutions, the figure in one pane at a time).
 - `node tests/e2e.mjs`: headless browser, two full playthroughs through the real UI (clicks and key presses): Ending B
   (all evidence, challenges, refresh mid-level, refresh on the ending) and Ending A (mandatory only, game over, retry
   from the room checkpoint), plus a corrupt save.

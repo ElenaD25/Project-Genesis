@@ -4,7 +4,8 @@
  *
  *  say(text)            a short announcement; waits its turn, and is dropped if it has become stale
  *  converse(lines, ..)  a panel conversation; goes ahead of waiting announcements, cuts off a running one
- *  stop() / stopConversation()
+ *  whisper(text)       Subject 06; only when NOVA is silent, and cut off the moment she speaks
+ *  stop() / stopConversation() / stopWhisper()
  */
 const NOTICE_TTL = 20000; // ms an announcement may wait before it is no longer worth saying
 const MAX_NOTICES = 3;
@@ -13,6 +14,8 @@ const TONES = {
   // Quick, level and exact: a mind that finished the sentence long before you did
   calm: { rate: 1.2, pitch: 0.95 },
   cold: { rate: 1.08, pitch: 0.75 },
+  // Subject 06, from the glass: slow, low and quiet, in another voice
+  whisper: { rate: 0.82, pitch: 0.55 },
 };
 
 // Clear female English voices on Windows, macOS, Android and Chrome, best first
@@ -53,6 +56,7 @@ export class NovaVoice {
     this.queue = [];
     this.current = null;
     this._timer = null;
+    this.onWhisperCut = null; // called when NOVA cuts a whisper short (the game stops the breath sound with it)
     // Chrome loads its voices asynchronously; asking early makes them ready in time
     try {
       this.synth?.getVoices();
@@ -82,8 +86,14 @@ export class NovaVoice {
     if (!this.active) this.stop();
   }
 
+  /** NOVA is talking, or has something waiting to be said (a whisper does not count). */
+  get speaking() {
+    return (!!this.current && this.current.channel !== 'whisper') || this.queue.some((q) => q.channel !== 'whisper');
+  }
+
   say(text) {
     if (!this.active) return;
+    this.stopWhisper(); // NOVA and Subject 06 are never heard at the same time
     const waiting = this.queue.filter((q) => q.channel === 'notice');
     if (waiting.length >= MAX_NOTICES) this.queue.splice(this.queue.indexOf(waiting[0]), 1);
     this.queue.push({ channel: 'notice', text, tone: 'calm', expires: Date.now() + NOTICE_TTL });
@@ -93,12 +103,33 @@ export class NovaVoice {
   /** `onLine(i)` is called as line i starts, and with -1 when the last one is finished. */
   converse(lines, { tone = 'calm', onLine = null } = {}) {
     if (!this.active) return;
+    this.stopWhisper();
     this.queue = this.queue.filter((q) => q.channel !== 'talk');
     const interrupted = this.current;
     this._cancelCurrent();
     if (interrupted?.channel === 'notice' && !interrupted.utterance) this.queue.unshift(interrupted); // not begun yet: say it afterwards
     this.queue.unshift(...lines.map((text, i) => ({ channel: 'talk', text, tone, index: i, last: i === lines.length - 1, onLine })));
     this._next();
+  }
+
+  /**
+   * Subject 06 whispering: another voice, quiet and slow. Never interrupts NOVA: if she is speaking, or something is
+   * waiting to be said, the whisper is only shown, not heard.
+   */
+  whisper(text) {
+    if (!this.active || this.current || this.queue.length) return false;
+    this.queue.push({ channel: 'whisper', text, tone: 'whisper', other: true, quiet: 0.45 });
+    this._next();
+    return true;
+  }
+
+  /** Silence Subject 06: a whisper being spoken is cut, one waiting is dropped. */
+  stopWhisper() {
+    const had = this.current?.channel === 'whisper' || this.queue.some((q) => q.channel === 'whisper');
+    this.queue = this.queue.filter((q) => q.channel !== 'whisper');
+    if (this.current?.channel === 'whisper') this._cancelCurrent();
+    if (had) this.onWhisperCut?.();
+    return had;
   }
 
   stopConversation() {
@@ -148,10 +179,13 @@ export class NovaVoice {
     try {
       const text = toSpeech(item.text);
       const u = new this.Utterance(text);
-      const voice = pickVoice(this.synth.getVoices(), this.voiceName);
+      const voices = this.synth.getVoices();
+      const nova = pickVoice(voices, this.voiceName);
+      // The whisper uses any other English voice, so it never sounds like NOVA
+      const voice = item.other ? (voices.find((v) => /^en/i.test(v.lang) && v !== nova && /male|david|guy|mark|george|daniel/i.test(v.name)) ?? voices.find((v) => /^en/i.test(v.lang) && v !== nova) ?? nova) : nova;
       if (voice) u.voice = voice;
       u.lang = voice?.lang ?? 'en-US';
-      Object.assign(u, TONES[item.tone] ?? TONES.calm, { volume: this.volume });
+      Object.assign(u, TONES[item.tone] ?? TONES.calm, { volume: this.volume * (item.quiet ?? 1) });
       u.onend = done;
       u.onerror = done;
       item.utterance = u; // keep a reference: Chrome can garbage-collect it and never fire onend

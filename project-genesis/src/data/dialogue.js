@@ -54,7 +54,7 @@ export const DIALOGUES = {
       place: { lines: ['A place where you are looked after.', 'The rest is not your concern.'], end: true },
       shadow1: { mood: 'lie', lines: ['There is nothing behind the glass, Subject 07.', 'It is only your imagination.'], end: true },
       shadow2: { mood: 'lie', lines: ['I have checked again. The room is empty.', 'Your imagination. Nothing more.'], end: true },
-      shadow3: { mood: 'angry', lines: ['She... It is not there.', 'It is your imagination. Stop looking at the glass.'], end: true },
+      shadow3: { mood: 'angry', lines: ['That is not you in the glass... There is nothing in the glass.', 'It is your imagination. Stop looking at it.'], end: true },
     },
   },
 
@@ -72,11 +72,18 @@ export const DIALOGUES = {
       start: {
         lines: [
           'Welcome to the Testing Room, Subject 07.',
-          'Two stations need you: the calibration panel and the maintenance lock. Look carefully.',
+          'Several stations need you: panels, a locker, a table and the screens. Look carefully.',
         ],
         choices: [
           { text: 'Understood. I will begin.', next: 'ok', choice: { key: 'testing.brief', value: 'comply' } },
           { text: 'I do not remember arriving here.', next: 'memory', choice: { key: 'testing.brief', value: 'challenge' } },
+          {
+            text: 'Someone is in the glass. Someone who looks like me.',
+            when: { requires: ['shadow.testing.seen'] },
+            next: ['tshadow1', 'tshadow2', 'tshadow3'],
+            choice: { key: 'testing.shadow', value: 'challenge' },
+            topic: 'figure',
+          },
         ],
       },
       ok: { lines: ['Thank you. That is the answer I was hoping for.'], end: true },
@@ -88,7 +95,10 @@ export const DIALOGUES = {
         ],
         end: true,
       },
-      again: { lines: ['Two stations: the calibration panel and the maintenance lock.'], end: true },
+      tshadow1: { mood: 'lie', lines: ['That is your reflection, Subject 07.', 'Glass does that.'], end: true },
+      tshadow2: { mood: 'lie', lines: ['A reflection does not move on its own. So it is your imagination.'], end: true },
+      tshadow3: { mood: 'angry', lines: ['There is one of you. There has only ever been one of you.', 'Look away from the glass.'], end: true },
+      again: { lines: ['Several stations need you. Look carefully.'], end: true },
     },
   },
 
@@ -168,11 +178,20 @@ export const DIALOGUES = {
         choices: [
           { text: 'I am ready. Let us finish this.', next: 'ready', choice: { key: 'final', value: 'comply' } },
           { text: 'Not until you tell me what happened to the others.', next: ['others', 'others2', 'others3'], choice: { key: 'final', value: 'challenge' }, topic: 'subjects' },
+          {
+            text: 'Subject 06 is in the glass. I can hear them.',
+            when: { requires: ['shadow.exit.seen'] },
+            next: ['xshadow1', 'xshadow2'],
+            choice: { key: 'final.shadow', value: 'challenge' },
+            topic: 'figure',
+          },
         ],
       },
       others2: { lines: ['You are still asking.', 'They are not waiting for you, Subject 07.'], end: true },
       others3: { mood: 'angry', lines: ['Enough.', 'One more question, and you may stay here with them.'], end: true },
       ready: { lines: ['Excellent. Enter the authorization code at the lock.'], end: true },
+      xshadow1: { mood: 'lie', lines: ['Subject 06 was released, Subject 07.', 'You are hearing the ventilation.'], end: true },
+      xshadow2: { mood: 'angry', lines: ['Subject 06 is gone.', 'Whatever is whispering to you, it is not them.'], end: true },
       others: {
         lines: [
           'The others are not part of this evaluation.',

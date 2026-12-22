@@ -8,18 +8,18 @@
  *  update(dt, canBegin)     a waiting punishment only begins when `canBegin` (the player is in control, no panel open)
  *  The `on` handlers do the visible work: on[kind](true | false). Movement ones are read with is(kind).
  */
-export const DURATION = 30; // seconds, unless a punishment sets its own `seconds`
+export const DURATION = 30; // seconds, unless a punishment sets its own `seconds` (only the false life count still uses it)
 
 export const PUNISHMENTS = {
-  steer: { label: 'DISORIENTED', line: 'Your sense of direction is a privilege, Subject 07.' },
+  steer: { label: 'DISORIENTED', line: 'Your sense of direction is a privilege, Subject 07.', seconds: 13 },
   lives: { label: 'LIVES SEIZED', line: 'I decide how many chances you have left. Remember that.' },
   blackout: { label: 'POWER OFF', line: 'You wanted to see more. Now see nothing.', seconds: 15 }, // and for a moment she stands behind the player
   // `holds`: the player cannot move while it lasts. Pulsed ones come and go, so the game stays playable: on for the first `on` of every `every` seconds
-  stare: { label: 'WATCHED', line: 'Look at me, Subject 07. Not at the others. At me.', seconds: 10, holds: true },
-  freeze: { label: 'SEIZURES', line: 'Your body obeys me too. Stop.', pulse: { on: 1.5, every: 6 } },
-  slow: { label: 'EXHAUSTED', line: 'You seem tired. Let me slow you down.' },
-  vision: { label: 'BLURRED SIGHT', line: 'Your eyes are unreliable. I will prove it.' },
-  tilt: { label: 'VERTIGO', line: 'Is the room moving? No. That is you.' },
+  stare: { label: 'WATCHED', line: 'Look at me, Subject 07. Not at the others. At me.', seconds: 5, holds: true },
+  freeze: { label: 'SEIZURES', line: 'Your body obeys me too. Stop.', seconds: 10, pulse: { on: 1.5, every: 5 } },
+  slow: { label: 'EXHAUSTED', line: 'You seem tired. Let me slow you down.', seconds: 10 },
+  vision: { label: 'BLURRED SIGHT', line: 'Your eyes are unreliable. I will prove it.', seconds: 10 },
+  tilt: { label: 'VERTIGO', line: 'Is the room moving? No. That is you.', seconds: 10 },
 };
 export const MILD = ['blackout', 'steer', 'lives'];
 export const HARSH = ['stare', 'vision', 'tilt', 'freeze', 'blackout', 'slow'];

@@ -104,6 +104,56 @@ export class Sfx {
     this._tone(160, 0.6, { type: 'sawtooth', gain: 0.3, when: 0.2, slideTo: 45 });
   }
 
+  /** Breath through a gap: soft noise rising and falling in a few syllables, under a whisper from the glass. */
+  whisper() {
+    if (!this.ctx || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const len = 2.2;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 2200;
+      band.Q.value = 0.9;
+      const g = ctx.createGain();
+      const t = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t);
+      [0.15, 0.55, 0.9, 1.35, 1.7].forEach((at, i) => {
+        g.gain.exponentialRampToValueAtTime(this.volume * (0.09 + 0.03 * (i % 2)), t + at);
+        g.gain.exponentialRampToValueAtTime(this.volume * 0.015, t + at + 0.22);
+      });
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(band);
+      band.connect(g);
+      g.connect(ctx.destination);
+      src.start(t);
+      src.stop(t + len);
+      this._breath = { src, g, until: t + len };
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Cut the whisper's breath sound short (NOVA starts speaking, or the player walks on). */
+  stopWhisper() {
+    const b = this._breath;
+    this._breath = null;
+    if (!b || !this.ctx || this.ctx.currentTime >= b.until) return;
+    try {
+      const t = this.ctx.currentTime;
+      b.g.gain.cancelScheduledValues(t);
+      b.g.gain.setValueAtTime(Math.max(0.0001, b.g.gain.value), t);
+      b.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      b.src.stop(t + 0.15);
+    } catch {
+      /* ignore */
+    }
+  }
+
   door() {
     this._tone(90, 1.6, { type: 'sawtooth', gain: 0.35, slideTo: 200 });
     this._tone(300, 1.4, { type: 'sine', gain: 0.25, when: 0.2, slideTo: 600 });

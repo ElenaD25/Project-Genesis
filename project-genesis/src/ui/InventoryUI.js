@@ -46,7 +46,7 @@ export class InventoryUI {
                 ),
               ),
               sel
-                ? h('div', { class: 'detail', id: 'inv-detail' }, h('div', { class: 'holo-tag' }, sel.type), h('h3', {}, sel.name), h('p', {}, sel.description), sel.used ? h('p', { class: 'pz-small' }, 'Already used.') : null)
+                ? h('div', { class: 'detail', id: 'inv-detail' }, h('div', { class: 'holo-tag' }, sel.type), h('h3', {}, sel.name), h('p', {}, sel.description), sel.used ? h('p', { class: 'pz-small' }, 'Already used.') : null, sel.chapter2 ? h('p', { class: 'pz-small' }, 'Left behind by Subject 06. Kept in your save for Chapter 2.') : null)
                 : null,
             ),
         h('div', { class: 'holo-foot' }, 'Press ', h('span', { class: 'key' }, 'I'), ' or ', h('span', { class: 'key' }, 'ESC'), ' to close'),

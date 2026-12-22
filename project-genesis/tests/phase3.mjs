@@ -14,7 +14,8 @@ import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
 import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
 import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf, unsteadiness } from '../src/narrative/Punishments.js';
 import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
-import { GlassShadow, FigureBehind, APPEARS, STAYS } from '../src/world/GlassShadow.js';
+import { DotsPuzzle } from '../src/puzzles/puzzles/DotsPuzzle.js';
+import { GlassShadow, GlassFigures, FigureBehind, APPEARS, STAYS } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
@@ -89,7 +90,19 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
   const digits = LEVEL.codeOrder.map((id) => PUZZLES[id].reward.digit);
   check('code is 5 distinct digits: 46813', digits.join('') === '46813' && new Set(digits).size === 5);
   check('exit keypad length matches the code', PUZZLES[LEVEL.exitPuzzle].config.length === 5);
-  check('every mandatory puzzle with a hint list has 3 progressive hints', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === 3));
+  check('every mandatory puzzle has 3 free hints and 2 extra ones', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === 5));
+  // No hint gives the answer away: no codes, no answer options, no lists of symbols, switch states or moves
+  const SYM = '(triangle|square|circle|diamond)';
+  const giveaway = [new RegExp(`${SYM}\\W+${SYM}\\W+${SYM}`, 'i'), /\b(on|off)\b\W+\b(on|off)\b\W+\b(on|off)\b/i, /\b(up|down|left|right)\b,\s*\b(up|down|left|right)\b,\s*\b(up|down|left|right)\b/i, /\b46813\b/];
+  const leaks = [];
+  for (const p of Object.values(PUZZLES)) {
+    const own = [...giveaway];
+    if (p.type === 'combo') own.push(new RegExp(`\\b${p.config.solution}\\b`));
+    if (p.type === 'choice') own.push(new RegExp(`\\b${p.config.options[p.config.answer]}\\b`, 'i'));
+    const objHints = Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives).filter((o) => o.flag === `puzzle.${p.id}.done`).flatMap((o) => o.hints ?? []);
+    for (const h of [...(p.hints ?? []), ...objHints]) if (own.some((re) => re.test(h))) leaks.push(`${p.id}: ${h}`);
+  }
+  check('no hint gives the answer away, free or extra', leaks.length === 0, leaks.slice(0, 3).join(' | '));
   check('every required objective has 3 hints',
     Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives).filter((o) => o.required).every((o) => o.hints?.length === 3));
 
@@ -110,6 +123,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     settable.add(`room.${r}.exited`);
     settable.add(`room.${r}.solved`);
     if (ROOMS[r].shadow) settable.add(`shadow.${r}.seen`);
+    if (ROOMS[r].props.some((p) => p.appearsWith)) settable.add(`stay.${r}`).add(`s6.${r}.all`); // set by Game: staying, and finding all three
     for (const g of OBJECTIVE_SETS[r].groups) if (g.completeFlag) settable.add(g.completeFlag);
   }
   settable.add('exit.unlocked');
@@ -162,11 +176,22 @@ function world(storage = new MemoryStorage()) {
 }
 const n = (w, name) => w.events.filter(([e]) => e === name).length;
 const SW = PUZZLES['pz.switch-grid'].config.solution;
-const SOL = {
-  'pz.pod-sequence': PUZZLES['pz.pod-sequence'].config.sequence,
-  'pz.switch-grid': SW,
-  'pz.maintenance-dials': PUZZLES['pz.maintenance-dials'].config.solution,
-  'pz.timeline-order': PUZZLES['pz.timeline-order'].config.solution,
+// One valid line for each connect-the-dots board (any line that keeps the rules is accepted)
+const DOTS = {
+  'pz.dots': ['0:0', '0:1', '1:1', '1:0', '2:0', '2:1', '2:2', '1:2', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0'],
+  'pz.power-grid': ['0:0', '1:0', '2:0', '2:1', '2:2', '1:2', '1:1', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
+};
+/** The right answer to any puzzle, straight from its data (discovery puzzles are solved by their flag instead). */
+const answer = (id) => {
+  const p = PUZZLES[id];
+  return { sequence: p.config?.sequence, order: p.config?.solution, dial: p.config?.solution, switches: p.config?.solution, cells: p.config?.solution, combo: p.config?.solution, choice: p.config?.answer, dots: DOTS[id] }[p.type];
+};
+const SOL = Object.fromEntries(Object.keys(PUZZLES).map((id) => [id, answer(id)]));
+const solveRoom = (w, room, skip = []) => {
+  for (const p of Object.values(PUZZLES).filter((x) => x.room === room && !skip.includes(x.id))) {
+    if (p.type === 'discovery') w.state.setFlag(p.completesOnFlag);
+    else w.puzzles.submit(p.id, SOL[p.id]);
+  }
 };
 
 // ---------------------------------------------------------------- 2. switch puzzle
@@ -183,18 +208,29 @@ const SOL = {
 // ---------------------------------------------------------------- 3. room progress
 {
   const w = world();
-  ['pod.inspected', 'terminal.read', 'desk.log.read', 'lamps.seen', 'switch.inspected', 'maint.inspected', 'records.read'].forEach((f) => w.state.setFlag(f));
+  // Everything the puzzles need to be seen first
+  for (const p of Object.values(PUZZLES)) for (const f of p.requires?.flags ?? []) if (!f.startsWith('puzzle.') && !['code.complete', 'exit.powered'].includes(f)) w.state.setFlag(f);
+  check('more puzzles in every room: 3, 6, 8 and 3', ['reception', 'testing', 'observation', 'exit'].map((r) => w.progress.mandatoryFor(r).length).join() === '3,6,8,3');
   w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
-  check('reception is not solved with one of two puzzles', !w.state.getFlag('room.reception.solved') && w.progress.progress('reception').done === 1);
+  check('reception is not solved with one of three puzzles', !w.state.getFlag('room.reception.solved') && w.progress.progress('reception').done === 1);
   w.state.setFlag('chip.found');
-  check('reception is solved when both mandatory puzzles are done', w.state.getFlag('room.reception.solved') && n(w, 'room:solved') === 1);
+  check('nor with two of three', !w.state.getFlag('room.reception.solved'));
+  w.puzzles.submit('pz.arrival-clock', SOL['pz.arrival-clock']);
+  check('reception is solved when all its puzzles are done', w.state.getFlag('room.reception.solved') && n(w, 'room:solved') === 1);
   w.puzzles.submit('pz.switch-grid', SOL['pz.switch-grid']);
-  check('testing needs both puzzles', !w.state.getFlag('room.testing.solved'));
   w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
-  check('testing is solved after switches and dials', w.state.getFlag('room.testing.solved'));
+  check('testing needs more than switches and dials', !w.state.getFlag('room.testing.solved') && w.progress.progress('testing').done === 2);
   check('the dials hand over the service key', w.state.inventory.includes('item.service-key'));
+  solveRoom(w, 'testing');
+  check('testing is solved once all six are done', w.state.getFlag('room.testing.solved'));
   w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
-  check('observation is solved by the timeline puzzle', w.state.getFlag('room.observation.solved') && n(w, 'room:solved') === 3);
+  check('observation needs more than the timeline', !w.state.getFlag('room.observation.solved'));
+  solveRoom(w, 'observation', ['pz.cell-release']);
+  check('seven of eight is not enough', !w.state.getFlag('room.observation.solved') && w.progress.progress('observation').done === 7);
+  w.puzzles.submit('pz.cell-release', SOL['pz.cell-release']);
+  check('observation is solved once all eight are done', w.state.getFlag('room.observation.solved') && n(w, 'room:solved') === 3);
+  check('the extra puzzles award no digits', Object.keys(w.state.digits).length === 5);
+  check('no life was lost on the right answers', w.state.lives === 5);
   check('all five digits then complete the code, but the exit room is never "solved" by RoomProgress', w.state.getFlag(LEVEL.solvedFlag) && !w.state.getFlag('room.exit.solved'));
   check('room:solved fires once per room', (w.progress.check('reception'), n(w, 'room:solved') === 3));
 }
@@ -278,18 +314,19 @@ const SOL = {
   check('it is still running just before its time is up', pun.active === first);
   pass(3);
   check('it ends on time and no second one follows', !pun.active && (pass(30), !pun.active) && DURATION === 30);
-  check('watched lasts 10 seconds, the power is off for 15', secondsOf('stare') === 10 && secondsOf('blackout') === 15);
+  const want = { vision: 10, stare: 5, tilt: 10, freeze: 10, blackout: 15, steer: 13, slow: 10 };
+  check('each punishment lasts as long as asked', Object.entries(want).every(([k, s]) => secondsOf(k) === s), Object.keys(want).map((k) => `${k} ${secondsOf(k)}`).join(', '));
   check('everything it switched on is switched off again', log.filter((l) => l.endsWith('true')).length === log.filter((l) => l.endsWith('false')).length);
   pun.strike(); pass(5);
   check('an ordinary question brings a mild one', MILD.includes(pun.active));
   pun.strike('figure', { line: 'x' }); pass(1);
-  check('a new one replaces the one running, they never add up', HARSH.includes(pun.active) && pun.active !== first && pun.left > 28);
+  check('a new one replaces the one running, they never add up', HARSH.includes(pun.active) && pun.active !== first && pun.left > secondsOf(pun.active) - 1.5);
   pun.reset();
   check('a reset undoes a running punishment', !pun.active && log.at(-1).endsWith('false'));
   pun.waiting = null; pun.given.harsh = HARSH.indexOf('freeze'); pun.strike('figure'); pun.update(0);
   let held = 0;
   for (let i = 0; i < 299; i++) { pun.update(0.1); if (pun.is('freeze')) held++; }
-  check('the freeze comes in short seizures, so the player can still move', held > 50 && held < 100, `held ${(held / 10).toFixed(0)}s of 30s`);
+  check('the freeze comes in short seizures, so the player can still move', held > 20 && held < 40, `held ${(held / 10).toFixed(1)}s of 10s`);
   const slide = (grip) => {
     const w = new Walker({ model: { root: { position: { copy() {} }, rotation: {} }, update() {} }, colliders: [], spawn: { x: 0, z: 0 } });
     w.grip = grip;
@@ -300,7 +337,7 @@ const SOL = {
   };
   check('on ice the player slides on for metres after letting go', slide(GRIP) < 0.4 && slide(ICE) > 2.5, `${slide(GRIP).toFixed(2)} m / ${slide(ICE).toFixed(2)} m`);
   pun.reset(); pun.strike('figure'); pun.update(0);
-  check('while NOVA watches, the player is held the whole time', pun.active === 'stare' && [...Array(99)].every(() => (pun.update(0.1), pun.holding)));
+  check('while NOVA watches, the player is held the whole time', pun.active === 'stare' && [...Array(49)].every(() => (pun.update(0.1), pun.holding)));
   check('questions about the subjects and the figure are the forbidden ones', (() => {
     const w5 = world();
     w5.dialog.begin('dlg.observation-intercom');
@@ -324,7 +361,7 @@ const SOL = {
   check('other punishments leave the steering alone', Object.values(unsteadiness('slow', 3)).every((v) => v === 0));
 
   // The figure behind the glass
-  const glassProp = ROOMS.reception.props.find((p) => p.id === ROOMS.reception.shadow.glass);
+  const glassProp = ROOMS.reception.props.find((p) => p.id === ROOMS.reception.shadow.glass[0]);
   const sh = new GlassShadow({ glass: glassProp });
   const run = (sec, p) => { for (let i = 0; i < sec * 60; i++) sh.update(1 / 60, p); };
   run(1, { x: 8, z: 7 });
@@ -339,6 +376,7 @@ const SOL = {
     was = is;
   }
   check('it comes and goes in short glimpses', changes >= 8 && shown / 3600 > 0.15 && shown / 3600 < 0.65, `${changes} changes, visible ${Math.round(shown / 36)}%`);
+  check('it shows itself less: visible under 30% of the time even with the player standing by the glass', shown / 3600 < 0.3, `visible ${Math.round(shown / 36)}%`);
   check('it follows the player along the glass and gets noticed', sh.seen && Math.abs(sh.z - (1 - 1.2)) < 0.1);
   run(5, { x: -2, z: 7 });
   check('it never leaves the glass', sh.z <= sh.maxZ + 1e-6);
@@ -364,6 +402,49 @@ const SOL = {
   sh.vanish(3);
   run(1, { x: -7.5, z: 0 });
   check('it can disappear for a while', before > 0.9 && sh.alpha === 0);
+
+  // The glass panes on the walls: every room has some, and the figure is only ever in one of them
+  check('every room has glass panes on its walls', Object.values(ROOMS).every((r) => r.shadow && r.props.filter((p) => p.wall).length >= 3));
+  const panes = ROOMS.testing.shadow.glass.map((id) => new GlassShadow({ glass: ROOMS.testing.props.find((p) => p.id === id) }));
+  const appeared = [];
+  const figs = new GlassFigures(panes, { onAppear: (p) => appeared.push(panes.indexOf(p)) });
+  let both = 0;
+  for (let i = 0; i < 180 * 60; i++) {
+    figs.update(1 / 60, { x: 0, z: 0 }, { x: 0, z: 3, yaw: 0 });
+    if (panes.filter((p) => p.alpha > 0).length > 1) both++;
+  }
+  check('the figure appears in the panes one at a time, and moves between them', both === 0 && appeared.length >= 5 && new Set(appeared).size >= 3, `${appeared.length} glimpses in panes ${[...new Set(appeared)].join(',')}`);
+  const flat = panes.find((p) => p.flip);
+  check('a pane along a north or south wall puts the figure between glass and wall', flat && (figs.update(0, { x: 0, z: 0 }), flat.mesh === null) && flat.world.z === flat.x);
+  check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && ['testing', 'observation', 'exit'].every((r) => !ROOMS[r].gentle));
+  check('Subject 06 whispers from the second room on', !ROOMS.reception.whispers && ['testing', 'observation', 'exit'].every((r) => ROOMS[r].whispers.length >= 3));
+  check('three things of Subject 06 to find in each room with a one-way door', ['reception', 'testing', 'observation'].every((r) => ROOMS[r].interactables.filter((i) => i.appearsWith === `stay.${r}`).length === 3)
+    && Object.values(ITEMS).filter((i) => i.chapter2).length === 9);
+
+  // Connect the dots by the rules
+  const dcfg = PUZZLES['pz.dots'].config;
+  const dsol = DOTS['pz.dots'];
+  check('the circuit accepts a line that keeps every rule', DotsPuzzle.breaks(dcfg, dsol) === null && DotsPuzzle.breaks(PUZZLES['pz.power-grid'].config, DOTS['pz.power-grid']) === null);
+  const swap = (a, i, j) => { const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b; };
+  check('and names the rule a wrong line breaks', DotsPuzzle.breaks(dcfg, dsol.slice(0, 10)) === 'all' && DotsPuzzle.breaks(dcfg, [...dsol].reverse()) === 'start'
+    && DotsPuzzle.breaks(dcfg, swap(dsol, 1, 2)) === 'step' && DotsPuzzle.breaks({ ...dcfg, pink: [...dcfg.pink, '0:1'] }, dsol) === 'pink'
+    && DotsPuzzle.breaks(PUZZLES['pz.power-grid'].config, swap(DOTS['pz.power-grid'], 0, 0).map((k, i, a) => a[a.length - 1 - i]).reverse()) === null);
+  const allLines = (cfg) => { // every line that keeps the rules, by search
+    let n = 0;
+    const N = cfg.cols * cfg.rows;
+    const go = (line) => {
+      if (line.length === N) return void (DotsPuzzle.breaks(cfg, line) === null && n++);
+      const [c, r] = line.at(-1).split(':').map(Number);
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const k = `${c + dc}:${r + dr}`;
+        if (c + dc < 0 || r + dr < 0 || c + dc >= cfg.cols || r + dr >= cfg.rows || line.includes(k)) continue;
+        go([...line, k]);
+      }
+    };
+    go([`${cfg.start[0]}:${cfg.start[1]}`]);
+    return n;
+  };
+  check('the rules leave only one or two ways to solve each board', [dcfg, PUZZLES['pz.power-grid'].config].every((c) => { const k = allLines(c); return k >= 1 && k <= 2; }));
 
   // Out of the glass while the power is off
   const fb = new FigureBehind();
@@ -398,6 +479,23 @@ const SOL = {
   silent.say('x');
   silent.converse(['x']);
   check('a browser without speech support is harmless', !silent.active);
+  // NOVA and Subject 06 are never heard at the same time
+  const heard = [];
+  let speaking = null;
+  const synth2 = { getVoices: () => synth.getVoices(), speak: (u) => { if (speaking) heard.push('OVERLAP'); speaking = u; heard.push(u.text); setTimeout(() => speaking === u && ((speaking = null), u.onend()), 60); }, cancel() { speaking = null; } };
+  const v2 = new NovaVoice({ synth: synth2, Utterance: class { constructor(t) { this.text = t; } } });
+  let cut = 0;
+  v2.onWhisperCut = () => cut++;
+  v2.say('NOVA: Stay focused.');
+  check('a whisper is not heard while NOVA speaks', v2.speaking && v2.whisper('Look low.') === false);
+  await wait(250);
+  check('once she is done, it can be', !v2.speaking && v2.whisper('Look low.') === true && !v2.speaking);
+  await wait(120);
+  v2.say('NOVA: Continue.');
+  await wait(250);
+  check('NOVA speaking cuts the whisper short (and its breath with it)', cut === 1 && !heard.includes('OVERLAP') && heard.join('|') === 'Stay focused.|Look low.|Continue.', heard.join('|'));
+  v2.whisper('Again.');
+  check('stopWhisper silences Subject 06 when the player walks on', v2.stopWhisper() === true && cut === 2 && !v2.current);
   check('choosing with no conversation open does nothing', world().dialog.choose(0) === null);
 
   // NOVA's personality evolves with what the player found
@@ -448,12 +546,18 @@ function playthrough({ truthSeeker }) {
   const w = world();
   const { state: s } = w;
   const touch = (id, flag, journal) => (flag && s.setFlag(flag), journal && w.journal.add(journal));
+  // the room's other puzzles: look at what each one needs, then solve it
+  const rest = (room, skip = []) => {
+    for (const p of Object.values(PUZZLES).filter((x) => x.room === room)) for (const fl of p.requires?.flags ?? []) if (!fl.startsWith('puzzle.') && !fl.startsWith('code.')) s.setFlag(fl);
+    solveRoom(w, room, skip);
+  };
   // Reception
   touch('terminal', 'terminal.read', 'jr.nova-welcome');
   touch('pod', 'pod.inspected', 'jr.pod-label');
   touch('desk', 'desk.log.read', 'jr.visitor-log');
   s.setFlag('chip.found'); w.journal.add('jr.chip');
   w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
+  rest('reception');
   if (truthSeeker) { s.setFlag('glass.examined'); w.journal.add('jr.glass-etching'); }
   // Testing
   w.dialog.begin('dlg.testing-brief'); w.dialog.choose(truthSeeker ? 1 : 0);
@@ -462,12 +566,14 @@ function playthrough({ truthSeeker }) {
   touch('maint', 'maint.inspected', 'jr.maintenance-panel');
   w.puzzles.submit('pz.switch-grid', SW);
   w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
+  rest('testing');
   if (truthSeeker) { w.journal.add('jr.s05-notebook'); w.journal.add('jr.tally'); }
   // Observation
   touch('records', 'records.read', 'jr.records-console');
   w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
   touch('cells', 'cells.seen', 'jr.cells');
   touch('order clue', 'rec.processing.heard', 'jr.rec-processing');
+  rest('observation');
   if (truthSeeker) {
     w.journal.add('jr.s04-file'); w.journal.add('jr.s06-file');
     // archive cabinet: needs the service key, which only the dials give
@@ -477,6 +583,7 @@ function playthrough({ truthSeeker }) {
   // Exit
   s.setFlag('exit.powered');
   w.dialog.begin('dlg.exit-final'); w.dialog.choose(truthSeeker ? 1 : 0);
+  rest('exit', ['pz.exit-lock']);
   const wrong = w.puzzles.submit('pz.exit-lock', '13864');
   const livesAfterWrong = s.lives;
   const right = w.puzzles.submit('pz.exit-lock', '46813');

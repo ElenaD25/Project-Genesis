@@ -13,7 +13,8 @@ import { CharacterModel } from '../player/CharacterModel.js';
 import { PlayerController } from '../player/PlayerController.js';
 import { CameraController } from '../player/CameraController.js';
 import { ObjectiveManager } from '../progression/ObjectiveManager.js';
-import { HintManager } from '../progression/HintManager.js';
+import { HintManager, FREE_HINTS, OFFER_SECONDS } from '../progression/HintManager.js';
+import { CoinManager, HINT_COST, ROOM_REWARD } from '../progression/CoinManager.js';
 import { LivesManager } from '../progression/LivesManager.js';
 import { DifficultyManager } from '../progression/DifficultyManager.js';
 import { CodeCollectionManager } from '../progression/CodeCollectionManager.js';
@@ -78,6 +79,8 @@ export function knownIds() {
   };
 }
 
+const WHISPER_GAP = 25; // seconds at least between two whispers
+const WHISPER_WAIT = 15; // seconds a whisper may wait for NOVA to finish before it is dropped
 const CALM = 15; // seconds of grace after the player gets control, before NOVA watches for staring at the glass
 
 /**
@@ -106,6 +109,9 @@ export class Game {
     this._roll = 0; // camera tilt (a punishment)
     this._caught = 0; // times NOVA caught the player looking for the figure
     this._calm = 0; // seconds before NOVA starts watching where the player looks
+    this._whispered = -1e9; // when Subject 06 last whispered (ms)
+    this._whisperIndex = {};
+    this._pending06 = null; // a whisper waiting for NOVA to finish: { text, until }
     this._returnMode = 'playing';
     this.transition = null;
     this.fadeEl = document.getElementById('fade');
@@ -154,7 +160,8 @@ export class Game {
     this.roomProgress = new RoomProgress({ bus: this.bus, state: this.state, puzzles: PUZZLES, rooms: ROOMS });
     this.dialog = new DialogueManager({ bus: this.bus, state: this.state, dialogues: DIALOGUES, journal: this.journal });
     this.objectives = new ObjectiveManager({ bus: this.bus, state: this.state, set: OBJECTIVE_SETS[this.state.currentRoom] });
-    this.hints = new HintManager({ bus: this.bus, objectives: this.objectives, getProfile: () => this.difficulty.profile });
+    this.coins = new CoinManager({ bus: this.bus, state: this.state });
+    this.hints = new HintManager({ bus: this.bus, objectives: this.objectives, coins: this.coins, getProfile: () => this.difficulty.profile });
     this.exit = new ExitController({
       bus: this.bus,
       state: this.state,
@@ -166,6 +173,7 @@ export class Game {
     this.sfx.setVolume(this.settings.volume);
     this.sfx.setMuted(this.settings.muted);
     this.voice = new NovaVoice();
+    this.voice.onWhisperCut = () => this.sfx.stopWhisper(); // NOVA speaks: the breath stops with the whisper
     this.voice.configure(this.settings);
 
     // World
@@ -209,7 +217,7 @@ export class Game {
         vision: (on) => this.ui.blur(on),
         blackout: (on) => {
           this.env.setPower(on ? 0 : 1);
-          // The exposure hides the whole room; only the player stays faintly lit, with her behind them
+          // The exposure hides the whole room; only the player stays faintly lit, with the figure behind them
           this.model.root.traverse((o) => {
             if (!o.material) return;
             o.material.toneMapped = !on;
@@ -228,6 +236,7 @@ export class Game {
       root: this.ui.el.puzzle,
       submit: (answer) => this.puzzles.submit(this.currentPuzzle.id, answer),
       onHint: (def) => this.hints.requestFor(def),
+      hintButton: (def) => this._hintButton(def),
       onClose: () => this.closePuzzle(),
       onSolved: (def) => this.puzzleSolved(def),
       getProfile: () => this.difficulty.profile,
@@ -303,6 +312,8 @@ export class Game {
   _syncWorld() {
     const room = this.room;
     const data = room.data;
+    for (const p of data.props) if (p.appearsWith) room.setPropVisible(p.id, this.state.getFlag(p.appearsWith));
+    for (const it of room.interactables) if (it.def.appearsWith) it.enabled = this.state.getFlag(it.def.appearsWith);
     for (const fc of data.flagColors ?? []) if (this.state.getFlag(fc.flag)) room.setPropColor(fc.prop, fc.color);
     if (data.door && this.state.getFlag(data.door.openFlag)) room.door?.openInstant();
     const solved = this.state.getFlag(`room.${data.id}.solved`) || this.state.getFlag(LEVEL.exitFlag);
@@ -319,6 +330,82 @@ export class Game {
       }
     }
     this.exit.refresh();
+  }
+
+  /** Things that only appear once `flag` is set (what Subject 06 left behind, after the player chose to stay). */
+  _showAppearing(flag) {
+    for (const p of this.room.data.props) if (p.appearsWith === flag) this.room.setPropVisible(p.id, true);
+    for (const it of this.room.interactables) if (it.def.appearsWith === flag && !this.state.effects.includes(it.id)) it.enabled = true;
+  }
+
+  /** The notes of Subject 06 in this room, and how many have been picked up. */
+  _notes() {
+    const list = this.room.interactables.filter((it) => it.def.appearsWith?.startsWith('stay.'));
+    return { list, found: list.filter((it) => this.state.getFlag(it.def.setsFlag)).length };
+  }
+
+  _countNotes() {
+    const { list, found } = this._notes();
+    const all = `s6.${this.room.data.id}.all`;
+    if (list.length && found === list.length && !this.state.getFlag(all)) {
+      this.state.setFlag(all, true);
+      this.ui.hud.toast(`SUBJECT 06 \u2014 ${found} of ${found} found here. Kept for Chapter 2.`, 'good', 6000);
+    }
+  }
+
+  /** Label and look of the puzzle screen's hint button: free hint, extra hint for a coin, waiting for the second press. */
+  _hintButton(def) {
+    const next = this.hints.nextFor(def);
+    if (next === 'buy') return { text: `EXTRA HINT \u00B7 ${HINT_COST} COIN (H)`, cls: 'buy' };
+    if (next === 'confirm') return { text: `BUY FOR ${HINT_COST} COIN? (H)`, cls: 'confirm' };
+    return { text: 'HINT (H)', cls: '' };
+  }
+
+  /** Subject 06 whispers when the figure shows itself in the glass, from the second room on, now and then. */
+  _whisper(room) {
+    const lines = this.room.data.whispers;
+    if (!lines?.length || this.room.data.gentle || this.mode !== 'playing' || performance.now() - this._whispered < WHISPER_GAP * 1000) return;
+    const i = (this._whisperIndex[room] = ((this._whisperIndex[room] ?? -1) + 1) % lines.length);
+    this._say06(lines[i]);
+  }
+
+  /** Subject 06 speaks only when NOVA is silent: otherwise the whisper waits (a while) until she has finished. */
+  _say06(text, { keep = false } = {}) {
+    this._whispered = performance.now();
+    if (this.voice.speaking || this.mode !== 'playing') {
+      // `keep`: an important line (after staying) waits as long as it takes; a passing whisper only a while
+      this._pending06 = { text, keep, until: keep ? Infinity : performance.now() + WHISPER_WAIT * 1000 };
+      return;
+    }
+    this._pending06 = null;
+    this.ui.hud.toast(`\u201C${text}\u201D`, 'whisper', 6000);
+    this.sfx.whisper();
+    this.voice.whisper(text);
+  }
+
+  /** A waiting whisper, once NOVA is quiet and the player is back in control. Dropped if it has waited too long. */
+  _pendingWhisper() {
+    const p = this._pending06;
+    if (!p) return;
+    if (performance.now() > p.until) this._pending06 = null;
+    else if (!this.voice.speaking && this.mode === 'playing') this._say06(p.text, { keep: p.keep });
+  }
+
+  /** The player walks on without staying: Subject 06 falls silent (voice, breath and the words on screen). */
+  _hush06() {
+    this._pending06 = null;
+    this.voice.stopWhisper();
+    this.sfx.stopWhisper();
+    for (const el of document.querySelectorAll('#toasts .toast.whisper')) el.remove();
+  }
+
+  /** The player chose to stay at the one-way door: Subject 06's notes show up in this room. */
+  _stayed() {
+    const { list } = this._notes();
+    const flag = `stay.${this.room.data.id}`;
+    if (!list.length || this.state.getFlag(flag)) return;
+    this.state.setFlag(flag, true);
+    this._say06(`You stayed. Good. I left ${list.length} things for you here. Look low.`, { keep: true });
   }
 
   /** One-time world reactions (drawer slides, chip vanishes, panel opens...). `instant` = restoring a save. */
@@ -344,6 +431,7 @@ export class Game {
     hud.setRoom(this.room.data.name);
     hud.setObjectives(this.objectives.snapshot());
     hud.setLives(this.state.lives, MAX_LIVES);
+    hud.setCoins(this.coins.coins);
     hud.setCode(this.codes.count, this.codes.total);
     hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
   }
@@ -358,6 +446,8 @@ export class Game {
 
     this.bus.on('state:flag', ({ key }) => {
       for (const fc of this.room.data.flagColors ?? []) if (fc.flag === key) this.room.setPropColor(fc.prop, fc.color);
+      this._showAppearing(key);
+      if (key.startsWith('s6.note.')) this._countNotes();
       if (key === `corridor.${this.room.data.id}.entered`) {
         const id = this.room.data.id;
         const solved = this.state.getFlag(`room.${id}.solved`);
@@ -396,11 +486,12 @@ export class Game {
       const d = this.room.data;
       if (d.corridor?.status) this.room.setPropColor(d.corridor.status, 0x34f5a1);
       this.exit.openDoor(false);
-      hud.banner('AREA CLEARED', 'The door at the end of the corridor is open');
+      hud.banner('AREA CLEARED', `The door at the end of the corridor is open \u00B7 +${ROOM_REWARD} Genesis coin`);
       this.voice.say('Area cleared, Subject 07. The door at the end of the corridor is open.');
       this.sfx.chime();
     });
     this.bus.on('door:opening', () => this.sfx.door());
+    this.bus.on('shadow:appeared', ({ room }) => this._whisper(room));
     this.bus.on('exit:opening', () => this.sfx.door());
 
     // --- Puzzles, rewards, lives ---
@@ -438,10 +529,29 @@ export class Game {
     this.bus.on('journal:read', () => hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount }));
 
     // --- Hints ---
-    this.bus.on('hint:show', ({ stage, total, text, source }) => {
-      hud.showHint(source === 'nova' ? `NOVA // SUGGESTION ${stage}/${total}` : `HINT ${stage}/${total}`, text);
+    this.bus.on('hint:show', ({ stage, total, text, source, paid }) => {
+      const tag = source === 'nova' ? `NOVA // SUGGESTION ${stage}/${total}` : paid ? `EXTRA HINT ${stage - FREE_HINTS}/${total - FREE_HINTS}` : `HINT ${stage}/${total}`;
+      hud.showHint(tag, text);
       this.sfx.hint();
       this.voice.say(text);
+      this.puzzleUI.refreshHint();
+    });
+    this.bus.on('hint:offer', ({ cost, coins }) => {
+      const msg = `The free hints are used. An extra hint costs ${cost} Genesis coin (you have ${coins}). Press H again to buy it.`;
+      hud.showHint('EXTRA HINT', msg, OFFER_SECONDS * 1000);
+      this.puzzleUI.refreshHint();
+      setTimeout(() => this.puzzleUI.refreshHint(), OFFER_SECONDS * 1000 + 50); // the offer runs out
+      this.sfx.blip();
+    });
+    this.bus.on('hint:poor', ({ cost }) => {
+      hud.showHint('NO GENESIS COINS', `An extra hint costs ${cost} Genesis coin. Clear a room to earn one.`, 6000);
+      this.puzzleUI.refreshHint();
+      this.sfx.error();
+    });
+    this.bus.on('coins:changed', ({ coins, delta, reason }) => {
+      hud.setCoins(coins, delta);
+      if (reason === 'room') hud.toast(`+${delta} GENESIS COIN \u2014 room cleared (${coins} in total)`, 'good', 5000);
+      this.puzzleUI.refreshHint();
     });
     this.bus.on('hint:none', () => this._nova('You need no further guidance for now.', 3500));
 
@@ -576,6 +686,9 @@ export class Game {
   }
 
   _showDialogue(view) {
+    // In the first room NOVA is still all kindness: no cold or angry face yet, however the player answers
+    const gentle = this.room.data.gentle;
+    const mood = gentle ? ({ angry: 'lie', cold: 'calm' }[view.mood] ?? view.mood) : view.mood;
     this.ui.showPanel({
       tag: view.tag,
       title: view.title,
@@ -583,10 +696,10 @@ export class Game {
       choices: view.ended ? view.followUps : view.choices,
       choicesLabel: view.followUps.length ? 'Try another answer' : null,
       reaction: view.reaction,
-      mood: view.mood,
+      mood,
       novaLines: true,
     });
-    this._speakPanel(view.lines, view.reaction === 'unexpected' ? 'cold' : 'calm');
+    this._speakPanel(view.lines, view.reaction === 'unexpected' && !gentle ? 'cold' : 'calm');
   }
 
   /** Picks answer `index` (0-based) of the open conversation. */
@@ -596,7 +709,7 @@ export class Game {
     const view = this.dialog.choose(index);
     if (view) {
       this._showDialogue(view);
-      if (view.reaction === 'unexpected') {
+      if (view.reaction === 'unexpected' && !this.room.data.gentle) {
         this.sfx.glitch();
         this.ui.glitch();
         this.punish.strike(view.topic); // begins when the panel is closed
@@ -787,7 +900,9 @@ export class Game {
       ['Lives remaining', `${this.state.lives} / ${MAX_LIVES}`],
       ['Puzzles solved', this.puzzles.completedCount],
       ['Hints used', Object.values(this.state.puzzles).reduce((n, p) => n + (p.hints ?? 0), 0)],
+      ['Genesis coins', this.coins.coins],
       ['Optional evidence', `${this.state.narrative.evidence.length} / ${this.evidence.totalOptional}`],
+      ['Left by Subject 06 (for Chapter 2)', `${this.state.inventory.filter((id) => ITEMS[id]?.chapter2).length} / ${Object.values(ITEMS).filter((i) => i.chapter2).length}`],
       ['Time', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`],
     ]);
     this.save.flush();
@@ -867,6 +982,8 @@ export class Game {
       // Closing the warning (button, E or ESC) means "stay": step back from the door so the player is not carried through it
       const d = this.room.data;
       this.player.teleport(d.door.x, -d.size.d / 2 - 0.4 - d.corridor.depth + 2.4);
+      this.leaveOffer = null;
+      this._stayed();
     }
     this.leaveOffer = null;
     this.dialog.close();
@@ -1076,6 +1193,7 @@ export class Game {
       title: `LEAVING ${here.toUpperCase()}`,
       lines: [
         'This is a one-way door: you cannot return to this room. Optional evidence you have not found will be lost.',
+        ...(this._notes().list.length && !this.state.getFlag(`stay.${this.room.data.id}`) ? ['Something tells you Subject 06 left more behind than you have found.'] : []),
       ],
       choices: [
         { index: 0, text: 'Go through the door' },
@@ -1088,6 +1206,7 @@ export class Game {
   _answerLeave(index) {
     const next = this.leaveOffer;
     if (index === 0) {
+      this._hush06(); // going straight on: no whisper follows the player through the door
       this.leaveOffer = null; // going through: not a "stay"
       this.closePanel();
       this.changeRoom(next);
@@ -1186,7 +1305,7 @@ export class Game {
         axis.strafe = forward * Math.sin(u.turn) + strafe * Math.cos(u.turn) + u.strafe;
         this.cameraCtl.yaw += u.look * dt;
       }
-      const pace = this.punish.holding ? 0 : this.punish.is('slow') ? 0.35 : 1;
+      const pace = this.punish.holding ? 0 : this.punish.is('slow') ? 0.2 : 1;
       if (pace < 1) {
         axis.forward *= pace;
         axis.strafe *= pace;
@@ -1199,6 +1318,7 @@ export class Game {
       if (pressed('KeyI')) this.openInventory();
       else if (pressed('KeyJ')) this.openJournal();
       this.hints.update(dt);
+      this._pendingWhisper();
       this._checkZones();
       this.state.stats.playSeconds += dt;
       this._posTimer += dt;
@@ -1271,12 +1391,12 @@ export class Game {
     const shadow = this.room.shadow;
     if (!shadow || ['menu', 'paused', 'intro'].includes(this.mode)) return;
     if (this.punish.active === 'blackout') shadow.vanish(3); // she is not behind the glass now
-    shadow.update(dt, this.player.position);
+    shadow.update(dt, this.player.position, { x: this.camera.position.x, z: this.camera.position.z, yaw: this.cameraCtl.yaw });
     // Staring at her for too long: NOVA notices. Not while a punishment is already running, not before the player
     // has noticed her (the first look is innocent), and not in the first moments after arriving
     if (this.mode === 'playing') this._calm = Math.max(0, this._calm - dt);
     const noticed = this.state.getFlag(`shadow.${this.room.data.id}.seen`);
-    if (this.mode === 'playing' && noticed && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
+    if (this.mode === 'playing' && noticed && !this.room.data.gentle && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
       if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
         this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
         shadow.vanish(8);
@@ -1285,7 +1405,7 @@ export class Game {
     const flag = `shadow.${this.room.data.id}.seen`;
     if (shadow.seen && this.mode === 'playing' && !this.state.getFlag(flag)) {
       this.state.setFlag(flag, true);
-      this.ui.hud.toast('Was someone standing behind the glass? NOVA might know.', 'info', 6000);
+      this.ui.hud.toast('Was someone in the glass? NOVA might know.', 'info', 6000);
     }
   }
 
@@ -1307,6 +1427,7 @@ export class Game {
       ending: this.state.ending,
       cutscene: !!this.cutscene,
       lives: this.state.lives,
+      coins: this.state.coins,
       digits: { ...this.state.digits },
       inventory: [...this.state.inventory],
       journal: [...this.state.journal],

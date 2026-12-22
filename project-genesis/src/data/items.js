@@ -1,4 +1,7 @@
-/** Collectible items. `icon` is a glyph rendered in the inventory; `usableAt` names the interactable that accepts it. */
+/**
+ * Collectible items. `icon` is a glyph rendered in the inventory; `usableAt` names the interactable that accepts it.
+ * `chapter2`: left behind by Subject 06; found only by staying in a room, and kept in the save for Chapter 2.
+ */
 export const ITEMS = {
   'item.chip-s06': {
     id: 'item.chip-s06',
@@ -26,5 +29,88 @@ export const ITEMS = {
     icon: '\u26BF',
     color: 'purple',
     description: 'A maintenance key from inside the panel. No hatch in this room accepts it. Keep it.',
+  },
+
+  // Left behind by Subject 06
+  'item.s6-photo': {
+    id: 'item.s6-photo',
+    name: 'Torn Photograph',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25A7',
+    color: 'gold',
+    chapter2: true,
+    description: "Two people in front of the facility. One face is scratched out. The other looks like you.",
+  },
+  'item.s6-map-b1': {
+    id: 'item.s6-map-b1',
+    name: 'Map Fragment B1',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25A4',
+    color: 'gold',
+    chapter2: true,
+    description: "Part of a hand-drawn map of a level under the Reception Room. Two more pieces exist.",
+  },
+  'item.s6-wristband': {
+    id: 'item.s6-wristband',
+    name: 'Cut Wristband',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25CC',
+    color: 'gold',
+    chapter2: true,
+    description: "A patient wristband, cut open: SUBJECT 06 \\u2014 CYCLE 3.",
+  },
+  'item.s6-map-b2': {
+    id: 'item.s6-map-b2',
+    name: 'Map Fragment B2',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25A4',
+    color: 'gold',
+    chapter2: true,
+    description: "Part of the hand-drawn map, marked B2. An arrow points at a wall: \"door\".",
+  },
+  'item.s6-capsules': {
+    id: 'item.s6-capsules',
+    name: 'Unmarked Capsules',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u2B2D',
+    color: 'gold',
+    chapter2: true,
+    description: "Three blue capsules. On the foil: \"Do not take them. This is how they make you forget.\"",
+  },
+  'item.s6-keycard-half': {
+    id: 'item.s6-keycard-half',
+    name: 'Half a Keycard',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25E7',
+    color: 'gold',
+    chapter2: true,
+    description: "Snapped clean in two. The other half is somewhere you have not been yet.",
+  },
+  'item.s6-map-b3': {
+    id: 'item.s6-map-b3',
+    name: 'Map Fragment B3',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25A4',
+    color: 'gold',
+    chapter2: true,
+    description: "The last piece of the map. Circled twice at the bottom: \"ME\".",
+  },
+  'item.s6-recorder': {
+    id: 'item.s6-recorder',
+    name: 'Pocket Recorder',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u25C9',
+    color: 'gold',
+    chapter2: true,
+    description: "The battery is dead. A label: \"FOR 07. PLAY WHEN YOU ARE OUTSIDE.\"",
+  },
+  'item.s6-letter': {
+    id: 'item.s6-letter',
+    name: 'Sealed Letter',
+    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    icon: '\u2709',
+    color: 'gold',
+    chapter2: true,
+    description: "Addressed \"To 07, from 06\". It is sealed, and a note on the back says: not yet.",
   },
 };

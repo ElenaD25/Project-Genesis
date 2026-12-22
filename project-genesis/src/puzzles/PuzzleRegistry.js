@@ -4,6 +4,10 @@ import { DialPuzzle } from './puzzles/DialPuzzle.js';
 import { KeypadPuzzle } from './puzzles/KeypadPuzzle.js';
 import { SwitchPuzzle } from './puzzles/SwitchPuzzle.js';
 import { DiscoveryPuzzle } from './puzzles/DiscoveryPuzzle.js';
+import { ComboPuzzle } from './puzzles/ComboPuzzle.js';
+import { ChoicePuzzle } from './puzzles/ChoicePuzzle.js';
+import { CellsPuzzle } from './puzzles/CellsPuzzle.js';
+import { DotsPuzzle } from './puzzles/DotsPuzzle.js';
 
 /** Maps a puzzle `type` in the data to its logic class. Add a type here and in ui/PuzzleUI.js to extend the framework. */
 export class PuzzleRegistry {
@@ -29,6 +33,10 @@ export class PuzzleRegistry {
       .register('dial', DialPuzzle)
       .register('keypad', KeypadPuzzle)
       .register('discovery', DiscoveryPuzzle)
-      .register('switches', SwitchPuzzle);
+      .register('switches', SwitchPuzzle)
+      .register('combo', ComboPuzzle)
+      .register('choice', ChoicePuzzle)
+      .register('cells', CellsPuzzle)
+      .register('dots', DotsPuzzle);
   }
 }

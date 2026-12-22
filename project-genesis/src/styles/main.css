@@ -207,6 +207,16 @@ html, body {
 #status { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; align-items: center; padding: 6px 16px; background: var(--panel); border: 1px solid rgba(34, 211, 238, 0.3); border-radius: 6px; font-size: 11px; letter-spacing: 0.22em; }
 #lives { display: flex; gap: 4px; font-size: 16px; }
 #lives i { font-style: normal; }
+#coins { display: flex; align-items: center; gap: 5px; font: 700 13px var(--font); color: #ffd36b; letter-spacing: 0.08em; }
+#coins i { font-style: normal; font-size: 15px; text-shadow: 0 0 8px rgba(255, 200, 87, 0.8); }
+#coins.empty { color: rgba(255, 211, 107, 0.4); }
+#coins.earned { animation: coin-pulse 0.9s ease-out; }
+#coins.spent { animation: coin-spent 0.7s ease-out; }
+@keyframes coin-pulse { 0% { transform: scale(1); } 30% { transform: scale(1.45); color: #34f5a1; } 100% { transform: scale(1); } }
+@keyframes coin-spent { 0% { transform: scale(1); } 30% { transform: scale(0.75); color: #ff5fc8; } 100% { transform: scale(1); } }
+#pz-hint.buy { border-color: #ffc857; color: #ffd36b; }
+#pz-hint.confirm { border-color: #ffc857; background: rgba(255, 200, 87, 0.18); color: #fff3cf; }
+#pz-hint.buy:hover, #pz-hint.buy:focus-visible, #pz-hint.confirm:hover, #pz-hint.confirm:focus-visible { background: #ffc857; border-color: #ffc857; color: #05040b; }
 #lives i.on { color: #ff4d7d; text-shadow: 0 0 8px rgba(255, 77, 125, 0.8); }
 #lives i.off { color: rgba(232, 230, 255, 0.18); }
 #code { display: flex; align-items: center; gap: 8px; color: rgba(232, 230, 255, 0.7); }
@@ -394,3 +404,28 @@ body:has(#panel:not(.hidden)) #controls-hint { display: none; }
 #intro-elapsed { position: absolute; left: 0; right: 0; top: 47%; text-align: center; font-size: 18px; letter-spacing: 0.35em; color: rgba(232, 230, 255, 0.75); animation: intro-in 1s ease-out; }
 #intro-elapsed b { color: var(--magenta); }
 @keyframes intro-in { from { opacity: 0; } }
+
+/* New puzzle screens */
+.pz-rules { text-align: left; margin: 4px auto 10px; max-width: 460px; padding-left: 22px; font-size: 13px; line-height: 1.5; color: rgba(232, 230, 255, 0.85); }
+.pz-question { font-size: 20px; letter-spacing: 0.06em; margin: 8px 0 16px; }
+.choice-list { display: grid; grid-template-columns: repeat(2, minmax(150px, 220px)); gap: 10px; justify-content: center; }
+.choice-btn { display: flex; align-items: center; gap: 4px; padding: 12px 14px; font: inherit; font-size: 15px; letter-spacing: 0.06em; color: inherit; background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.45); border-radius: 6px; cursor: pointer; }
+.choice-btn:hover { background: rgba(34, 211, 238, 0.24); }
+.choice-btn.wrong { border-color: #ff7a9c; color: #ff9ab4; }
+.cells-grid { display: grid; gap: 8px; justify-content: center; margin-bottom: 8px; }
+.cell { width: 54px; height: 54px; border-radius: 6px; cursor: pointer; background: #14142a; border: 1px solid rgba(34, 211, 238, 0.45); }
+.cell.on { background: #ffa63d; border-color: #ffd08a; box-shadow: 0 0 14px rgba(255, 166, 61, 0.7); }
+.dots-board { position: relative; margin: 6px auto 8px; }
+.dots-board canvas { position: absolute; inset: 0; }
+.dot { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; cursor: pointer; font: 700 13px var(--font); color: #05040b; background: #9fb3d9; border: 2px solid #dfe8ff; }
+.dot.pink { background: #ff5fc8; border-color: #ffc1ea; }
+.dot.start { background: transparent; border: 4px solid #ffffff; box-shadow: 0 0 10px #fff; }
+.dot.end { background: #000; border: 3px solid #5d5a73; box-shadow: inset 0 0 0 5px #000, inset 0 0 0 7px #3a3850; }
+/* the room name banner never covers an open panel */
+body:has(#panel:not(.hidden), #puzzle:not(.hidden), #inventory:not(.hidden), #journal:not(.hidden)) #banner { display: none; }
+.dot.on { box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.6); }
+.sw small { font-size: 9px; letter-spacing: 0.1em; color: rgba(232, 230, 255, 0.65); }
+/* Subject 06 */
+.toast.whisper { font-style: italic; color: rgba(225, 235, 255, 0.85); background: rgba(10, 12, 30, 0.55); border-color: rgba(255, 200, 87, 0.45); letter-spacing: 0.04em; }
+.slot.gold .ico { color: #ffc857; text-shadow: 0 0 10px rgba(255, 200, 87, 0.7); }
+#obj-list li.done-count { display: block; padding-left: 26px; font-size: 11px; letter-spacing: 0.12em; color: rgba(232, 230, 255, 0.4); }

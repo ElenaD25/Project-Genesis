@@ -1,4 +1,5 @@
 export const MAX_LIVES = 5;
+export const START_COINS = 5; // Genesis coins at the start of a new game (see progression/CoinManager.js)
 
 /** Everything that is persisted. Transient things (animations, open screens) never live here. */
 export function defaultProgress() {
@@ -7,6 +8,7 @@ export function defaultProgress() {
     room: 'reception',
     flags: {},
     lives: MAX_LIVES,
+    coins: START_COINS, // Genesis coins, spent on extra hints
     inventory: [], // collected item ids
     usedItems: [],
     journal: [], // entry ids, in discovery order

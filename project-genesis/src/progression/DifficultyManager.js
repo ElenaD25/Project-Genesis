@@ -5,6 +5,8 @@ export const PROFILES = ['guided', 'standard', 'expert'];
  * timer in Game) and picks one of three internal profiles. The player is never told they are "doing badly":
  * the only visible effect is how soon and how explicitly NOVA helps.
  * The player's own setting (Settings > Guidance) can pin a profile; 'adaptive' lets this manager decide.
+ * Adaptive assistance only ever eases things (guided) or keeps them as designed (standard): it never makes the puzzles
+ * harder as the game goes on. The 'expert' profile (faster sequences, terser panels) is used only if the player picks it.
  * Events: difficulty:changed { profile }
  */
 export class DifficultyManager {
@@ -34,7 +36,8 @@ export class DifficultyManager {
   /** The profile in effect: the player's pinned choice, or the adaptive one. */
   get profile() {
     const s = this.getSetting();
-    return PROFILES.includes(s) ? s : this.state.difficulty.profile;
+    if (PROFILES.includes(s)) return s;
+    return this.state.difficulty.profile === 'guided' ? 'guided' : 'standard'; // an old save may still say 'expert'
   }
 
   _score(id) {
@@ -46,10 +49,8 @@ export class DifficultyManager {
     const recent = this.state.difficulty.recent;
     const cur = currentId && !this.state.puzzles[currentId]?.completed ? this._score(currentId) : 0;
     const last2 = recent.slice(-2);
-    const last3 = recent.slice(-3);
     let next = 'standard';
     if (cur >= 4 || (last2.length === 2 && last2.reduce((a, b) => a + b, 0) / 2 >= 3)) next = 'guided';
-    else if (last3.length === 3 && last3.every((n) => n === 0) && cur === 0) next = 'expert';
     if (next !== this.state.difficulty.profile) {
       this.state.difficulty.profile = next;
       this.bus.emit('difficulty:changed', { profile: next });

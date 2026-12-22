@@ -7,7 +7,8 @@ import { LivesManager } from '../src/progression/LivesManager.js';
 import { CodeCollectionManager } from '../src/progression/CodeCollectionManager.js';
 import { DifficultyManager } from '../src/progression/DifficultyManager.js';
 import { ObjectiveManager } from '../src/progression/ObjectiveManager.js';
-import { HintManager } from '../src/progression/HintManager.js';
+import { HintManager, FREE_HINTS, OFFER_SECONDS } from '../src/progression/HintManager.js';
+import { CoinManager, START_COINS } from '../src/progression/CoinManager.js';
 import { InventoryManager } from '../src/inventory/InventoryManager.js';
 import { JournalManager } from '../src/investigation/JournalManager.js';
 import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
@@ -41,7 +42,8 @@ function world({ setting = 'adaptive', storage = new MemoryStorage() } = {}) {
     bus, state, defs: PUZZLES, registry: PuzzleRegistry.withDefaults(), ctx: { codes }, getProfile: () => difficulty.profile,
   });
   const objectives = new ObjectiveManager({ bus, state, set: OBJECTIVE_SETS.reception });
-  const hints = new HintManager({ bus, objectives, getProfile: () => difficulty.profile });
+  const coins = new CoinManager({ bus, state });
+  const hints = new HintManager({ bus, objectives, coins, getProfile: () => difficulty.profile });
   const colors = {};
   const exit = new ExitController({ bus, state, codes, level: LEVEL, lock: ROOMS.exit.lock });
   exit.setRoom({ data: { id: 'exit' }, setPropColor: (id, c) => (colors[id] = c), exitDoor: null });
@@ -50,7 +52,7 @@ function world({ setting = 'adaptive', storage = new MemoryStorage() } = {}) {
   for (const e of ['puzzle:completed', 'puzzle:wrong', 'puzzle:forgiven', 'lives:changed', 'lives:depleted', 'code:digit', 'inventory:added', 'journal:added', 'difficulty:changed']) {
     bus.on(e, (p) => events.push([e, p]));
   }
-  return { bus, state, lives, codes, inventory, journal, difficulty, puzzles, objectives, hints, exit, colors, save, storage, settings, events };
+  return { bus, state, lives, codes, inventory, journal, difficulty, puzzles, objectives, coins, hints, exit, colors, save, storage, settings, events };
 }
 const count = (w, name) => w.events.filter(([e]) => e === name).length;
 const unlockAll = (w) =>
@@ -77,7 +79,7 @@ const ALL_INTERACTABLES = Object.values(ROOMS).flatMap((r) => r.interactables);
   check('interactable journal refs exist (including variants)', ALL_INTERACTABLES.every((i) => (!i.journal || JOURNAL[i.journal]) && (i.variants ?? []).every((v) => !v.journal || JOURNAL[v.journal])));
   const effectOwners = ALL_INTERACTABLES.filter((i) => i.effects || (i.variants ?? []).some((v) => v.effects)).map((i) => i.id);
   check('interactables with world effects have globally unique ids (the save keys effects by id)', new Set(effectOwners).size === effectOwners.length);
-  check('guessable puzzles have 3 progressive hints', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === 3));
+  check('guessable puzzles have 3 free hints and 2 extra ones', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === FREE_HINTS + 2));
   const digits = LEVEL.codeOrder.map((id) => PUZZLES[id].reward.digit);
   check('five digit puzzles, digits unique', digits.length === 5 && new Set(digits).size === 5, digits.join(''));
   const pip = ROOMS.exit.props.map((p) => p.id);
@@ -167,6 +169,8 @@ const ALL_INTERACTABLES = Object.values(ROOMS).flatMap((r) => r.interactables);
   w.state.setFlag('exit.powered');
   check('exit becomes ready after chip + all digits', w.exit.status() === 'ready');
   check('exit pips light for each digit', ROOMS.exit.lock.pips.every((id) => w.colors[id] === 0x34f5a1));
+  w.state.setFlag('puzzle.pz.power-grid.done'); // the chamber's own puzzles come before the lock
+  w.state.setFlag('puzzle.pz.last-question.done');
   const lives = w.state.lives;
   check('a short entry is partial and free', w.puzzles.submit('pz.exit-lock', '46').status === 'partial' && w.state.lives === lives);
   check('a wrong final code costs a life', w.puzzles.submit('pz.exit-lock', '13864').status === 'wrong' && w.state.lives === lives - 1);
@@ -195,7 +199,9 @@ const ALL_INTERACTABLES = Object.values(ROOMS).flatMap((r) => r.interactables);
   const e = world();
   unlockAll(e);
   for (const id of ['pz.pod-sequence', 'pz.timeline-order', 'pz.maintenance-dials']) e.puzzles.submit(id, SOL[id]);
-  check('clean solves (3 in a row) move the player to expert', e.difficulty.profile === 'expert');
+  check('clean solves never make the puzzles harder: the adaptive profile stays standard', e.difficulty.profile === 'standard' && count(e, 'difficulty:changed') === 0);
+  e.state.difficulty.profile = 'expert'; // an old save
+  check('an old adaptive "expert" profile is read as standard', e.difficulty.profile === 'standard');
   const p = world({ setting: 'guided' });
   unlockAll(p);
   for (const id of ['pz.pod-sequence', 'pz.timeline-order', 'pz.maintenance-dials']) p.puzzles.submit(id, SOL[id]);
@@ -214,12 +220,50 @@ const ALL_INTERACTABLES = Object.values(ROOMS).flatMap((r) => r.interactables);
   const out = [];
   w.bus.on('hint:show', (h) => out.push(h));
   const def = PUZZLES['pz.pod-sequence'];
+  const offers = [];
+  w.bus.on('hint:offer', (o) => offers.push(o));
+  check('a new game starts with 5 Genesis coins', START_COINS === 5 && w.state.coins === 5);
+  for (let i = 0; i < 3; i++) w.hints.requestFor(def);
+  check('the first three puzzle hints are free', out.map((h) => h.stage).join('') === '123' && out.every((h) => h.kind === 'puzzle' && !h.paid) && w.state.coins === 5);
+  w.hints.requestFor(def);
+  check('a fourth hint is an extra hint: first it is offered for 1 coin, nothing is spent yet', out.length === 3 && offers.length === 1 && offers[0].cost === 1 && w.state.coins === 5);
+  check('the hint button would now ask to confirm', w.hints.nextFor(def) === 'confirm');
+  w.hints.requestFor(def);
+  check('pressing again buys it: 5 -> 4 coins', out.length === 4 && out[3].stage === 4 && out[3].paid && w.state.coins === 4);
   w.hints.requestFor(def);
   w.hints.requestFor(def);
+  check('the second extra hint costs another coin', out.length === 5 && out[4].stage === 5 && w.state.coins === 3);
   w.hints.requestFor(def);
-  w.hints.requestFor(def);
-  check('puzzle hints escalate 1,2,3 and cap at 3', out.map((h) => h.stage).join('') === '1233' && out.every((h) => h.kind === 'puzzle'));
-  check('puzzle hints are counted for adaptation', w.state.puzzles['pz.pod-sequence'].hints === 4);
+  check('once all are seen, the last one is shown again for free', out.length === 6 && out[5].stage === 5 && w.state.coins === 3 && w.hints.nextFor(def) === 'repeat');
+  check('puzzle hints are counted for adaptation', w.state.puzzles['pz.pod-sequence'].hints === 6);
+  // the offer runs out
+  const t2 = world();
+  let now = 0;
+  t2.hints.now = () => now;
+  const shown2 = [];
+  t2.bus.on('hint:show', (h) => shown2.push(h));
+  for (let i = 0; i < 4; i++) t2.hints.requestFor(def);
+  now += (OFFER_SECONDS + 1) * 1000;
+  t2.hints.requestFor(def);
+  check('an offer not taken within a few seconds runs out: the next press offers again, nothing bought', shown2.length === 3 && t2.state.coins === 5 && t2.hints.nextFor(def) === 'confirm');
+  // no coins
+  const p = world();
+  p.state.coins = 0;
+  const poor = [];
+  p.bus.on('hint:poor', (x) => poor.push(x));
+  for (let i = 0; i < 5; i++) p.hints.requestFor(def);
+  check('without coins the free hints still work, an extra one is refused', p.state.puzzles['pz.pod-sequence'].hints === 3 && poor.length === 2 && p.state.coins === 0);
+  // earning
+  const c = world();
+  const changes = [];
+  c.bus.on('coins:changed', (x) => changes.push(x));
+  c.bus.emit('room:solved', { id: 'reception' });
+  check('a cleared room earns 1 Genesis coin', c.state.coins === 6 && changes[0]?.delta === 1 && changes[0]?.reason === 'room');
+  c.state.coins = 2;
+  const back = sanitizeProgress(JSON.parse(JSON.stringify(c.state.serialize())), knownIds());
+  check('the coins are saved', back.coins === 2);
+  check('a save without coins (or with a bad value) gets the starting 5', sanitizeProgress({ room: 'reception' }, knownIds()).coins === 5 && sanitizeProgress({ room: 'reception', coins: -3 }, knownIds()).coins === 5);
+  check('objective hints (where to go) stay free', Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives).every((o) => !o.hints || o.hints.length <= FREE_HINTS));
   check('puzzle hints cost no lives', w.state.lives === 5);
   const n = world();
   const o2 = [];

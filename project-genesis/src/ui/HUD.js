@@ -17,6 +17,8 @@ export class HUD {
     this.bannerSub = $('banner-sub');
     this.letterbox = $('letterbox');
     this.lives = $('lives');
+    this.coinsEl = $('coins');
+    this.coinCount = $('coin-count');
     this.codePips = $('code-pips');
     this.codeCount = $('code-count');
     this.invBadge = $('inv-badge');
@@ -54,7 +56,17 @@ export class HUD {
       n.textContent = `${g.done}/${g.total}`;
       head.append(n);
       nodes.push(head);
+      // A long list keeps the open tasks and only counts the finished ones
+      const long = g.items.length > 6;
+      const doneCount = g.items.filter((it) => it.done).length;
+      if (long && doneCount) {
+        const li = document.createElement('li');
+        li.className = 'done-count';
+        li.textContent = `${doneCount} done`;
+        nodes.push(li);
+      }
       for (const it of g.items) {
+        if (long && it.done) continue;
         const li = document.createElement('li');
         li.className = `${it.done ? 'done' : ''} ${it.required ? '' : 'optional'}`.trim();
         const box = document.createElement('span');
@@ -79,6 +91,18 @@ export class HUD {
         return el;
       }),
     );
+  }
+
+  /** Genesis coins; `delta` makes the counter pulse (green when earned, pink when spent). */
+  setCoins(n, delta = 0) {
+    this.coinCount.textContent = String(n);
+    this.coinsEl.setAttribute('aria-label', `${n} Genesis coins`);
+    this.coinsEl.classList.toggle('empty', n === 0);
+    if (!delta) return;
+    const cls = delta > 0 ? 'earned' : 'spent';
+    this.coinsEl.classList.remove('earned', 'spent');
+    void this.coinsEl.offsetWidth; // restart the animation
+    this.coinsEl.classList.add(cls);
   }
 
   setCode(count, total) {

@@ -132,7 +132,7 @@ async function afterSolve() {
 }
 
 /** walk through the corridor with real key presses until the transition starts */
-async function walkThroughCorridor() {
+async function walkThroughCorridor(afterStay, beforeGo) {
   const d = await page.evaluate(() => {
     const g = window.__GENESIS__;
     return { x: g.room.data.door.x, z: -g.room.data.size.d / 2 - 1.0 };
@@ -160,6 +160,7 @@ async function walkThroughCorridor() {
     await sim(0.3);
     const t = await dbg();
     check('staying closes the warning, keeps the room and steps the player back from the door', t.mode === 'playing' && t.player.z > z0 + 0.5, `mode=${t.mode} z=${t.player.z} z0=${z0}`);
+    if (afterStay) await afterStay();
     await page.evaluate(() => { window.__GENESIS__.cameraCtl.yaw = 0; });
     await page.keyboard.down('KeyW');
     for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.4);
@@ -167,14 +168,15 @@ async function walkThroughCorridor() {
     await page.evaluate(() => window.__GENESIS__.input.clear());
     check('walking up to the door again shows the warning again', (await dlg()).mode === 'panel');
     await page.waitForTimeout(400);
+    if (beforeGo) await beforeGo();
     await page.click('#panel-choices button[data-choice="0"]');
     await sim(0.1);
   } else {
     check('one-way warning appeared', false, JSON.stringify(s));
   }
 }
-async function intoNextRoom(from, to, roomName) {
-  await walkThroughCorridor();
+async function intoNextRoom(from, to, roomName, afterStay, beforeGo) {
+  await walkThroughCorridor(afterStay, beforeGo);
   check(`${from}: walking through the open exit door starts a transition`, ['transition', 'playing'].includes((await dbg()).mode));
   for (let i = 0; i < 10 && (await dbg()).room !== to; i++) await sim(0.3);
   await sim(1.0);
@@ -189,6 +191,46 @@ async function intoNextRoom(from, to, roomName) {
 async function solveSequence(order) {
   await page.waitForFunction(() => !document.querySelector('.sym-btn').disabled, null, { timeout: 15000 });
   for (const i of order) await page.click(`.sym-btn[data-sym="${i}"]`);
+}
+
+// One valid line for each connect-the-dots board
+const DOTS = {
+  'pz.dots': ['0:0', '0:1', '1:1', '1:0', '2:0', '2:1', '2:2', '1:2', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0'],
+  'pz.power-grid': ['0:0', '1:0', '2:0', '2:1', '2:2', '1:2', '1:1', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
+};
+/** Walk to each puzzle, open it from its panel and solve it with real clicks, whatever its kind. Already solved ones are skipped. */
+async function solve(...ids) {
+  for (const id of ids) {
+    const d = await page.evaluate((id) => {
+      const g = window.__GENESIS__;
+      const p = g.puzzles.defs[id];
+      return { type: p.type, trigger: p.trigger, config: p.config, done: g.puzzles.isCompleted(id) };
+    }, id);
+    if (d.done) continue;
+    await interact(d.trigger);
+    await beginPuzzleFromPanel();
+    const c = d.config;
+    if (d.type === 'combo') await enterCode(c.solution);
+    else if (d.type === 'sequence') await solveSequence(c.sequence);
+    else if (d.type === 'choice') await page.click(`.choice-btn[data-opt="${c.answer}"]`);
+    else if (d.type === 'switches') {
+      for (const [i, v] of c.solution.entries()) if (v) await page.click(`.sw[data-sw="${i}"]`);
+      await page.click('#sw-confirm');
+    } else if (d.type === 'cells') {
+      for (const [r, row] of c.solution.entries()) for (const [k, v] of row.entries()) if (v) await page.click(`.cell[data-cell="${r}:${k}"]`);
+      await page.click('#cells-confirm');
+    } else if (d.type === 'dial') {
+      for (const [i, v] of c.solution.entries()) for (let t = 0; t < (v - c.start[i] + c.symbols.length) % c.symbols.length; t++) await page.click(`[data-turn="${i}:1"]`);
+      await page.click('#dial-engage');
+    } else if (d.type === 'dots') {
+      if (id === 'pz.dots') await shot('09b-puzzle-dots');
+      for (const k of DOTS[id]) await page.click(`.dot[data-dot="${k}"]`);
+      await page.click('#dots-connect');
+    }
+    await afterSolve();
+    await settleCutscene();
+    check(`${id} (${d.type}) solved with real clicks`, await page.evaluate((id) => window.__GENESIS__.puzzles.isCompleted(id), id));
+  }
 }
 
 async function enterCode(code) {
@@ -297,6 +339,10 @@ await page.keyboard.up('ShiftLeft');
   check('the full code is never shown automatically', !(await text('#hud')).includes('46813') && s.expectedCode === null);
   await look('glass-etching');
   await look('desk-drawer');
+  check('the HUD shows 5 Genesis coins at the start', (await text('#coin-count')) === '5' && (await dbg()).coins === 5);
+  await look('wall-clock');
+  await solve('pz.arrival-clock');
+  check('nothing in the first room is punished: no glitch, no strike so far', (await page.evaluate(() => [window.__GENESIS__.punish.active, window.__GENESIS__.punish.waiting])).every((x) => !x));
   const chipVisible = await page.evaluate(() => window.__GENESIS__.room.interactables.find((i) => i.id === 'bench-chip').hidden);
   check('the chip under the bench is a hidden object', chipVisible === true);
   await look('bench-chip');
@@ -308,11 +354,37 @@ await page.keyboard.up('ShiftLeft');
   await settleCutscene();
   s = await dbg();
   check('Door 01 is open and the player can move again', s.door === 'open' && s.mode === 'playing');
-  check('both mandatory reception puzzles are done: room solved, exit door opening', s.flags['room.reception.solved'] === true);
+  check('clearing the room earns a Genesis coin: 6', (await text('#coin-count')) === '6');
+  check('all three reception puzzles are done: room solved, exit door opening', s.flags['room.reception.solved'] === true);
   await sim(3);
   check('the corridor exit door is open', (await dbg()).exitDoor === 'open');
   await shot('04-reception-solved');
-  await intoNextRoom('reception', 'testing', 'TESTING ROOM');
+  await intoNextRoom('reception', 'testing', 'TESTING ROOM', async () => {
+    // staying a while: Subject 06's three things appear, and go into the inventory for Chapter 2
+    await sim(0.3);
+    check('staying makes the notes appear', await flag('stay.reception'));
+    // Subject 06 waits until NOVA is silent before whispering
+    const novaWasTalking = await page.evaluate(() => window.__GENESIS__.voice.speaking);
+    let whispered = false;
+    await sim(0.3);
+    if (novaWasTalking) check('while NOVA is talking, the whisper waits (not shown, not heard)', !(await text('#toasts')).includes('You stayed') && (await page.evaluate(() => !!window.__GENESIS__._pending06)));
+    await page.evaluate(() => window.__GENESIS__.voice.stop()); // NOVA has finished (speech timing in a headless browser is not reliable)
+    for (let i = 0; i < 10 && !whispered; i++) { await sim(0.1); whispered = (await text('#toasts')).includes('You stayed'); }
+    check('Subject 06 whispers once NOVA has finished', whispered, `NOVA was talking: ${novaWasTalking}`);
+    for (const n of [1, 2, 3]) await look(`s6-note-${n}`);
+    const st = await dbg();
+    check('all three are collected into the inventory', ['item.s6-photo', 'item.s6-map-b1', 'item.s6-wristband'].every((i) => st.inventory.includes(i)) && st.flags['s6.reception.all'] === true);
+    await page.keyboard.press('KeyI');
+    await sim(0.1);
+    await page.click('.slot[data-item="item.s6-photo"]');
+    check('the inventory marks them as kept for Chapter 2', /chapter 2/i.test(await text('#inv-detail')));
+    await shot('04b-inventory-s06');
+    await page.keyboard.press('KeyI');
+    await sim(0.1);
+    await page.evaluate(() => window.__GENESIS__.cameraCtl.yaw = 0);
+    await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(g.room.data.door.x, -g.room.data.size.d / 2 - 1.0); });
+    await sim(0.2);
+  });
   await shot('05-testing-arrival');
 }
 
@@ -331,6 +403,7 @@ await page.keyboard.up('ShiftLeft');
   await closePanel();
   await look('lamp-rack');
   await look('tally-wall');
+  await look('station-monitor');
   await look('floor-hatch');
   // switch puzzle, wrong first
   await interact('switch-panel');
@@ -354,10 +427,32 @@ await page.keyboard.up('ShiftLeft');
   s = await dbg();
   check('dials award digit 8 and the Service Key', s.digits['pz.maintenance-dials'] === 8 && s.inventory.includes('item.service-key'));
   await settleCutscene();
+  check('switches and dials alone no longer solve the testing room', !(await flag('room.testing.solved')));
+  {
+    const before = Number(await text('#coin-count'));
+    await interact('supply-locker');
+    await beginPuzzleFromPanel();
+    for (let i = 0; i < 3; i++) await page.click('#pz-hint');
+    check('three free hints, then the button offers an extra hint for a coin', /1 COIN/.test(await text('#pz-hint')) && Number(await text('#coin-count')) === before);
+    await page.click('#pz-hint');
+    check('the first press only asks to confirm, nothing is spent', /BUY/.test(await text('#pz-hint')) && Number(await text('#coin-count')) === before && /Press H again/.test(await text('#hint-card')));
+    await page.click('#pz-hint');
+    check('the second press buys the extra hint: one coin less', Number(await text('#coin-count')) === before - 1 && /EXTRA HINT 1\/2/.test(await text('#hint-card')), await text('#hint-card'));
+    check('the extra hint guides without giving the code', !(await text('#hint-card')).includes('238'));
+    await shot('07b-extra-hint');
+    await page.click('#pz-close');
+    await sim(0.1);
+  }
+  await solve('pz.days-lock', 'pz.station-pattern', 'pz.memory-station', 'pz.number-series');
   s = await dbg();
   check('testing room: inspection and puzzles complete, door 02 open, room solved', s.flags['room.testing.inspected'] && s.flags['room.testing.solved'] && s.door === 'open', JSON.stringify({ obj: s.objectives, mode: s.mode, door: s.door, f: ['dlg.testing-brief.done', 'lamps.seen', 'switch.inspected', 'maint.inspected'].map((f) => s.flags[f]) }));
   await sim(3);
-  await intoNextRoom('testing', 'observation', 'OBSERVATION ROOM');
+  await intoNextRoom('testing', 'observation', 'OBSERVATION ROOM', null, async () => {
+    // a whisper is waiting while the warning is open; going straight on must drop it
+    await page.evaluate(() => window.__GENESIS__._say06('Do not go yet.'));
+    check('a whisper waits while the warning is open', await page.evaluate(() => !!window.__GENESIS__._pending06));
+  });
+  check('going straight on silences Subject 06: no whisper follows through the door', await page.evaluate(() => !window.__GENESIS__._pending06 && !document.querySelector('#toasts .toast.whisper') && !(window.__GENESIS__.voice.current?.channel === 'whisper')));
 }
 
 // --- AREA 3: OBSERVATION ROOM
@@ -385,6 +480,8 @@ await page.keyboard.up('ShiftLeft');
   await look('file-s04');
   await look('file-s06');
   await look('recorder-s03');
+  await look('vent');
+  await solve('pz.dots', 'pz.camera-feeds', 'pz.vitals-dials', 'pz.heartbeat', 'pz.missing-subject', 'pz.cell-release');
   const locked = await interact('archive-cabinet');
   await closePanel();
   // the service key from the dials opens it
@@ -429,6 +526,7 @@ await page.keyboard.up('ShiftLeft');
   await page.click('[data-choice="1"]'); // real click
   await sim(0.1);
   await closePanel();
+  await solve('pz.power-grid', 'pz.last-question');
   await interact('exit-lock');
   s = await dbg();
   check('using the Access Chip powers the lock', s.flags['exit.powered'] === true);
@@ -486,6 +584,8 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   await look('pod-07');
   await look('desk-drawer');
   await look('bench-chip');
+  await look('wall-clock');
+  await solve('pz.arrival-clock');
   await interact('pod-07');
   await beginPuzzleFromPanel();
   await solveSequence([1, 3, 0, 2, 3]);
@@ -502,6 +602,9 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   await look('lamp-rack');
   await look('switch-panel');
   await look('maintenance-panel');
+  await look('tally-wall');
+  await look('station-monitor');
+  await solve('pz.days-lock', 'pz.station-pattern', 'pz.memory-station', 'pz.number-series');
   await interact('switch-panel');
   await beginPuzzleFromPanel();
   for (const i of [0, 2, 3]) await page.click(`.sw[data-sw="${i}"]`);
@@ -526,6 +629,9 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   for (const id of ['s04', 's06', 's05', 's02']) await page.click(`.ord-card[data-card="${id}"]`);
   await page.click('#ord-submit');
   await afterSolve();
+  await look('file-s04');
+  await look('vent');
+  await solve('pz.dots', 'pz.camera-feeds', 'pz.vitals-dials', 'pz.heartbeat', 'pz.missing-subject', 'pz.cell-release');
   await settleCutscene();
   await sim(3);
   s = await dbg();
@@ -536,6 +642,8 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   await page.click('[data-choice="0"]'); // comply
   await sim(0.1);
   await closePanel();
+  await look('names-wall');
+  await solve('pz.power-grid', 'pz.last-question');
   await interact('exit-lock');
   await beginPuzzleFromPanel();
   for (let i = 0; i < 5; i++) {
@@ -552,6 +660,8 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   check('Retry returns to the start of the exit chamber, not the game start', s.room === 'exit' && s.lives === 5 && s.mode === 'playing');
   check('earlier areas stay solved after Retry (digits and chip kept)', Object.keys(s.digits).length === 5 && s.inventory.includes('item.chip-s06') && s.flags['room.observation.solved'] === true);
   check('the lock must be powered again after the retry', s.flags['exit.powered'] !== true);
+  await look('names-wall');
+  await solve('pz.power-grid', 'pz.last-question'); // skipped if the checkpoint kept them
   await interact('exit-lock');
   await beginPuzzleFromPanel();
   await enterCode('46813');
