@@ -123,42 +123,75 @@ const wallGlass = (id, wall, at, color = 0x22d3ee) => {
 /**
  * Something Subject 04 left behind. It only appears once the player chose to stay in the room at the one-way door
  * (flag stay.<room>), and goes into the inventory for Chapter 2.
+ * Nothing lies on the floor in plain sight: each thing is hidden in a special place, like the vent note. A plain
+ * cover is always there (a loose wall tile, a hatch, a small cabinet, a box behind furniture, a floor tile); once the
+ * player stays, a faint "04" scratch glows on it, and opening it moves the cover and gives the item.
+ *
+ * spot: { cover: [pos, size], open: delta the cover moves by, mark: pos of the "04" scratch, at: [x, z] where the
+ *         player stands, y: marker height, prompt, find: the first line (what the player does to find it) }
  */
-const s6Note = (n, room, x, z, item, label, lines) => ({
-  prop: glow(`s6-note-${n}`, [x, 0.03, z], [0.32, 0.03, 0.24], 0xffc857, 0.9, { appearsWith: `stay.${room}` }),
+const WALLS = {
+  north: { in: [0, 1], fixed: (at, y) => [at, y, -7.9], size: (w, h) => [w, h, 0.05], along: [1, 0] },
+  south: { in: [0, -1], fixed: (at, y) => [at, y, 7.9], size: (w, h) => [w, h, 0.05], along: [1, 0] },
+  west: { in: [1, 0], fixed: (at, y) => [-9.9, y, at], size: (w, h) => [0.05, h, w], along: [0, 1] },
+  east: { in: [-1, 0], fixed: (at, y) => [9.9, y, at], size: (w, h) => [0.05, h, w], along: [0, 1] },
+};
+/** A loose part of a wall. `open`: 'out' (pulled into the room), 'side' (slid along the wall) or 'down' (it drops). */
+const wallSpot = (wall, at, y, w, h, open, prompt, find) => {
+  const W = WALLS[wall];
+  const [cx, , cz] = W.fixed(at, y);
+  const [ix, iz] = W.in;
+  const [ax, az] = W.along;
+  const delta = open === 'side' ? [ax * (w + 0.05), 0, az * (w + 0.05)] : open === 'down' ? [ix * 0.12, -Math.min(y - 0.05, h), iz * 0.12] : [ix * 0.3, 0, iz * 0.3];
+  return {
+    cover: [[cx, y, cz], W.size(w, h)],
+    open: delta,
+    mark: [cx + ix * 0.035, y + h * 0.25, cz + iz * 0.035],
+    markSize: W.size(0.12, 0.05),
+    at: [cx + ix * 0.95, cz + iz * 0.95],
+    y: y + 0.7,
+    prompt,
+    find,
+  };
+};
+const s6Note = (n, room, spot, item, label, lines) => ({
+  props: [
+    { id: `s6-cover-${n}`, pos: spot.cover[0], size: spot.cover[1], color: 0x2a2a44, emissive: 0x8888aa, emissiveIntensity: 0.08 },
+    glow(`s6-note-${n}`, spot.mark, spot.markSize ?? [0.12, 0.02, 0.12], 0xffc857, 0.7, { appearsWith: `stay.${room}` }),
+  ],
   interactable: {
     id: `s6-note-${n}`,
     label,
-    prompt: 'Pick up',
-    pos: [x, z],
+    prompt: spot.prompt,
+    pos: spot.at,
     radius: 1.4,
-    indicatorY: 0.8,
+    indicatorY: spot.y,
     hidden: true,
     appearsWith: `stay.${room}`,
-    highlight: [`s6-note-${n}`],
+    highlight: [`s6-cover-${n}`],
     setsFlag: `s6.note.${n}`,
-    effects: [{ type: 'giveItem', id: item }, { type: 'hideProp', id: `s6-note-${n}` }, { type: 'disable' }],
-    content: { tag: 'SUBJECT 04 // LEFT BEHIND', title: label.toUpperCase(), lines: [...lines, 'You keep it. It may matter later.'] },
+    effects: [{ type: 'slideProp', id: `s6-cover-${n}`, delta: spot.open }, { type: 'giveItem', id: item }, { type: 'hideProp', id: `s6-note-${n}` }, { type: 'disable' }],
+    content: { tag: 'SUBJECT 04 // LEFT BEHIND', title: label.toUpperCase(), lines: [spot.find, ...lines, 'You keep it. It may matter later.'] },
   },
 });
 const NOTES = {
   reception: [
-    s6Note(1, 'reception', 8.7, 7.0, 'item.s6-photo', 'Torn photograph', ['A photograph, torn in half and folded small.', 'Two people in front of this building. One face is scratched out. The other looks like you.']),
-    s6Note(2, 'reception', 2.4, -6.8, 'item.s6-map-b1', 'Map fragment', ['A hand-drawn map of a level under this one, marked B1.', 'Most of it is missing.']),
-    s6Note(3, 'reception', -9.2, -2.0, 'item.s6-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 04 — CYCLE 3.']),
+    s6Note(1, 'reception', wallSpot('south', 8.0, 0.3, 0.6, 0.35, 'out', 'Pull out the loose skirting tile', 'A skirting tile in the corner is loose, with "04" scratched into it. Behind it, folded small:'), 'item.s6-photo', 'Torn photograph', ['A photograph, torn in half.', 'Two people in front of this building. One face is scratched out. The other looks like you.']),
+    s6Note(2, 'reception', wallSpot('north', 2.0, 0.4, 0.5, 0.4, 'side', 'Slide open the service hatch', 'Behind the long desk, a small service hatch slides aside. Someone wedged a paper inside:'), 'item.s6-map-b1', 'Map fragment', ['A hand-drawn map of a level under this one, marked B1.', 'Most of it is missing.']),
+    s6Note(3, 'reception', wallSpot('west', -2.0, 1.0, 0.4, 0.4, 'out', 'Pry the cracked wall tile', 'A cracked wall tile comes away in your hand. In the hollow behind it:'), 'item.s6-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 04 \u2014 CYCLE 3.']),
   ],
   testing: [
-    s6Note(4, 'testing', -9.2, 6.8, 'item.s6-map-b2', 'Map fragment', ['Another piece of the hand-drawn map. This one is marked B2.', 'An arrow points at a wall and says: "door".']),
-    s6Note(5, 'testing', 9.2, 1.5, 'item.s6-capsules', 'Unmarked capsules', ['Three blue capsules in foil.', 'On the back, in the same handwriting: "Do not take them. This is how they make you forget."']),
-    s6Note(6, 'testing', 6.5, -7.2, 'item.s6-keycard-half', 'Half a keycard', ['Half of a keycard, snapped clean. The other half is somewhere else.']),
+    s6Note(4, 'testing', wallSpot('south', -8.6, 0.2, 0.7, 0.25, 'out', 'Lift away the loose baseboard', 'In the corner, a length of baseboard is only pressed into place. Rolled up behind it:'), 'item.s6-map-b2', 'Map fragment', ['Another piece of the hand-drawn map. This one is marked B2.', 'An arrow points at a wall and says: "door".']),
+    s6Note(5, 'testing', wallSpot('east', 0.5, 1.2, 0.4, 0.5, 'side', 'Open the small wall cabinet', 'A first-aid cabinet set into the wall. Empty, except for a strip of foil taped to the back:'), 'item.s6-capsules', 'Unmarked capsules', ['Three blue capsules in foil.', 'On the back, in the same handwriting: "Do not take them. This is how they make you forget."']),
+    s6Note(6, 'testing', wallSpot('north', 6.5, 0.6, 0.5, 0.4, 'down', 'Loosen the panel with the missing screw', 'One wall panel is missing a screw. It swings down, and something drops out:'), 'item.s6-keycard-half', 'Half a keycard', ['Half of a keycard, snapped clean. The other half is somewhere else.']),
   ],
   observation: [
-    s6Note(7, 'observation', -2.2, 7.3, 'item.s6-map-b3', 'Map fragment', ['The last piece of the map: B3. The three pieces fit together.', 'At the bottom, circled twice: "ME".']),
-    s6Note(8, 'observation', 5.9, -4.5, 'item.s6-recorder', 'Pocket recorder', ['A pocket recorder with a dead battery.', 'A label on it: "FOR 07. PLAY WHEN YOU ARE OUTSIDE."']),
-    s6Note(9, 'observation', -9.2, 0.0, 'item.s6-letter', 'Sealed letter', ['An envelope: "To 07, from 04." It is sealed.', 'Not yet, says a note on the back.']),
+    s6Note(7, 'observation', wallSpot('west', 0.2, 0.6, 0.45, 0.45, 'out', 'Pull out the loose wall tile', 'Between the file cabinets and the console, a wall tile is loose. Folded behind it:'), 'item.s6-map-b3', 'Map fragment', ['The last piece of the map: B3. The three pieces fit together.', 'At the bottom, circled twice: "ME".']),
+    s6Note(8, 'observation', { cover: [[4.82, 0.2, -7.55], [0.2, 0.26, 0.3]], open: [0.4, 0, 0.35], mark: [4.93, 0.37, -7.55], markSize: [0.1, 0.02, 0.1], at: [5.5, -6.8], y: 0.9, prompt: 'Reach behind the archive cabinet', find: 'Behind the archive cabinet, a small box is stuck to the wall with tape. Inside:' }, 'item.s6-recorder', 'Pocket recorder', ['A pocket recorder with a dead battery.', 'A label on it: "FOR 07. PLAY WHEN YOU ARE OUTSIDE."']),
+    s6Note(9, 'observation', { cover: [[-8.8, 0.025, -7.0], [0.6, 0.04, 0.6]], open: [0, 0.05, 0.62], mark: [-8.8, 0.05, -7.0], markSize: [0.14, 0.01, 0.06], at: [-8.6, -6.0], y: 0.8, prompt: 'Lift the loose floor tile', find: 'A floor tile in the corner rocks under your foot. You lift it. Underneath, wrapped in plastic:' }, 'item.s6-letter', 'Sealed letter', ['An envelope: "To 07, from 04." It is sealed.', 'Not yet, says a note on the back.']),
   ],
 };
-const notes = (room) => ({ props: NOTES[room].map((n) => n.prop), interactables: NOTES[room].map((n) => n.interactable) });
+const notes = (room) => ({ props: NOTES[room].flatMap((n) => n.props), interactables: NOTES[room].map((n) => n.interactable) });
 
 const NOVA = 'TERMINAL // RECEPTION';
 
@@ -510,7 +543,7 @@ export const ROOMS = {
         content: {
           tag: 'OBJECT // OBSERVATION',
           title: 'LAMP RACK',
-          lines: ['Five lamps are mounted in a column on the west wall. Some are lit and some are dark.', 'They have been left in exactly this state. Remember it.'],
+          lines: ['Five lamps are mounted in a column on the left wall. Some are lit and some are dark.', 'They have been left in exactly this state. Remember it.'],
         },
       },
       {
@@ -550,7 +583,7 @@ export const ROOMS = {
         content: {
           tag: 'PANEL // MAINTENANCE',
           title: 'MAINTENANCE PANEL',
-          lines: ['A sealed service panel in the east wall, with three rotating rings. Each ring carries four symbols.'],
+          lines: ['A sealed service panel in the right-hand wall, with three rotating rings. Each ring carries four symbols.'],
         },
         variants: [
           {
@@ -683,7 +716,7 @@ export const ROOMS = {
       'I left you a note in the vent. Low, by the door.',
       'Read the files. Mine says I was withdrawn. I never left.',
       'Never two pink dots in a row.',
-      'North to south. Our numbers.',
+      'From the door to the entrance. Our numbers.',
       'She watches the cells. Let her think you are calm.',
     ],
 
@@ -749,7 +782,7 @@ export const ROOMS = {
           tag: 'OBSERVATION // CELLS',
           title: 'THREE EMPTY CELLS',
           lines: [
-            'Three glass cells line the east wall. From north to south, the nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06.',
+            'Three glass cells line the right-hand wall. From the door end to the entrance end, the nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06.',
             'The cells are empty but lived in. The beds are made and a cup stands beside one of them.',
             'Other people were here. Not long ago.',
           ],

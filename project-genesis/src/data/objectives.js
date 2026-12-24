@@ -20,25 +20,25 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.terminal',
         group: 'inspection',
-        title: "Use the glowing terminal, north-east corner",
+        title: "Use the glowing terminal right of the desk",
         flag: 'terminal.read',
         required: true,
         hints: [
           'Facilities like this are managed by something. Look for a screen that is awake.',
-          'A terminal glows on the east side of the room, in front of the far column.',
-          'Walk up to the glowing terminal in the north-east corner, face it and press E.',
+          'A terminal glows to the right of the long desk, next to a column.',
+          'Walk up to the glowing terminal right of the long desk, face it and press E.',
         ],
       },
       {
         id: 'obj.pod',
         group: 'inspection',
-        title: "Inspect Admission Pod 07, south-west corner",
+        title: "Inspect Admission Pod 07, the capsule you woke in",
         flag: 'pod.inspected',
         required: true,
         hints: [
           'You woke up somewhere. Whatever brought you here may have left a trace.',
-          'Look for a glass capsule in the south-west corner of the room.',
-          'Walk up to Admission Pod 07, the glass capsule in the south-west corner, and press E.',
+          'Look for the glass capsule you stepped out of at the start.',
+          'Walk up to Admission Pod 07, the glass capsule you woke up in, and press E.',
         ],
       },
       {
@@ -49,7 +49,7 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           'Receptions keep records. Somewhere in this room there is a place where visitors were logged.',
-          'The large desk at the north end of the room has a drawer on the side facing you.',
+          'The long desk in front of Door 01 has a drawer on the side facing you.',
           'Stand in front of the desk, left of its middle, near the drawer front, and press E.',
         ],
       },
@@ -62,7 +62,7 @@ export const OBJECTIVE_SETS = {
         revealedBy: 'desk.log.read',
         hints: [
           'The note said people never look down. Where would you leave something small in a waiting area?',
-          'Check the waiting bench in the south-east of the room. A faint glow may show from underneath.',
+          'Check the waiting bench across the room from the pod. A faint glow may show from underneath.',
           'Stand at the front edge of the bench and look at the floor beneath it, then press E.',
         ],
       },
@@ -70,15 +70,15 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.proceed',
         group: 'inspection',
-        title: "Go through Door 01 in the north wall",
+        title: "Go through Door 01, left of the long desk",
         flag: 'corridor.reception.entered',
         required: false,
         followUp: true,
         revealedBy: 'room.reception.inspected',
         hints: [
           'Something in this room has changed.',
-          'A door has opened in the north wall, in the north-west corner.',
-          'Walk through the open door in the north wall, left of the reception desk.',
+          'Door 01 has opened, at the far end of the room, left of the long desk.',
+          'Walk through Door 01, the open door left of the reception desk.',
         ],
       },
       {
@@ -91,7 +91,7 @@ export const OBJECTIVE_SETS = {
         hints: [
           'The pod you inspected has a counter that is no longer blank.',
           'Go back to Admission Pod 07 and look for the option to begin calibration.',
-          'Stand next to Pod 07 in the south-west corner, press E, then press F or the calibration button.',
+          'Stand next to Pod 07, the capsule you woke up in, press E, then press F or the calibration button.',
         ],
       },
       {
@@ -102,8 +102,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "The panel beside the entrance wants a time. Something in this room stopped.",
-          "A clock on the east wall stopped. Read it, then use the panel right of the entrance.",
-          "Read where the hands of the east-wall clock stopped, then enter that time at the panel right of the entrance."
+          "A clock on the wall right of the desk stopped. Read it, then use the panel right of the entrance.",
+          "Read where the hands of the clock on the wall right of the desk stopped, then enter that time at the panel right of the entrance."
         ],
       },
       { id: 'obj.s6.reception', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.reception.all', required: false, revealedBy: 'stay.reception' },
@@ -132,62 +132,62 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.t.brief',
         group: 'inspection',
-        title: "Read the briefing on the south-wall terminal",
+        title: "Read the briefing on the terminal by the entrance",
         flag: 'dlg.testing-brief.done',
         required: true,
         hints: [
           'NOVA usually explains what is expected of you.',
-          'A terminal stands against the south wall, left of the entrance.',
-          'Use the terminal on the south wall (left of where you arrived) and answer NOVA with 1 or 2.',
+          'A terminal stands against the entrance wall, left of where you came in.',
+          'Use the terminal on the entrance wall (left of where you arrived) and answer NOVA with 1 or 2.',
         ],
       },
       {
         id: 'obj.t.lamps',
         group: 'inspection',
-        title: "Study the lamp column on the west wall",
+        title: "Study the lamp column on the left wall",
         flag: 'lamps.seen',
         required: true,
         hints: [
           'Something on the walls here is showing a state. Look for lights.',
-          'A column of five lamps is mounted on the west wall, north of the middle.',
-          'Stand at the west wall near the lamp column (north-west) and press E.',
+          'Facing Door 02, a column of five lamps is mounted on the left wall, towards the door end.',
+          'Stand at the left wall by the lamp column, nearer Door 02, and press E.',
         ],
       },
       {
         id: 'obj.t.switch',
         group: 'inspection',
-        title: "Inspect the calibration panel, west wall",
+        title: "Inspect the calibration panel, left wall",
         flag: 'switch.inspected',
         required: true,
         hints: [
           'Walls are a good place for panels with switches.',
-          'The calibration panel is on the west wall, south of the lamps.',
-          'Stand at the magenta panel in the south-west of the west wall and press E.',
+          'The calibration panel is on the left wall, between the lamps and the entrance.',
+          'Stand at the magenta panel on the left wall, near the entrance end, and press E.',
         ],
       },
       {
         id: 'obj.t.maint',
         group: 'inspection',
-        title: "Inspect the maintenance panel, east wall",
+        title: "Inspect the maintenance panel, right wall",
         flag: 'maint.inspected',
         required: true,
         hints: [
           'The note in the visitor log mentioned a maintenance panel.',
-          'Look along the east wall.',
-          'Stand at the magenta panel in the east wall, north of the middle, and press E.',
+          'Facing Door 02, look along the right-hand wall.',
+          'Stand at the magenta panel on the right wall, a little towards Door 02, and press E.',
         ],
       },
       { id: 'obj.t.hatch', group: 'inspection', title: "Find the hidden hatch in the floor (optional)", flag: 'hatch.found', required: false, revealedBy: 'switch.inspected' },
-      { id: 'obj.t.tally', group: 'inspection', title: "Examine the scratched south wall (optional)", flag: 'tally.seen', required: false, revealedBy: 'lamps.seen' },
+      { id: 'obj.t.tally', group: 'inspection', title: "Examine the scratched entrance wall (optional)", flag: 'tally.seen', required: false, revealedBy: 'lamps.seen' },
       {
         id: 'obj.proceed.t',
         group: 'inspection',
-        title: "Go through Door 02 in the north wall",
+        title: "Go through Door 02 at the far end",
         flag: 'corridor.testing.entered',
         required: false,
         followUp: true,
         revealedBy: 'room.testing.inspected',
-        hints: ['Something in this room has changed.', 'A door has opened in the north wall, in the north-west corner.', 'Walk through the open door left of the north wall.'],
+        hints: ['Something in this room has changed.', 'The door at the far end of the room has opened, on the left.', 'Walk through the open door in the far left corner, opposite the entrance.'],
       },
       {
         id: 'obj.pz.switch',
@@ -223,8 +223,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "The locker counts days. Someone in this room counted theirs.",
-          "The tally marks on the south wall, right of the locker, are a count of days.",
-          "Count the tally groups on the south wall, then enter the total at the locker by the south wall."
+          "The tally marks on the entrance wall, right of the locker, are a count of days.",
+          "Count the tally groups on the entrance wall, then enter the total at the locker beside them."
         ],
       },
       {
@@ -235,7 +235,7 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "The table needs a reference pattern from somewhere in this room.",
-          "The monitor on the station in the north-east shows it, mirrored left to right. It is in your journal too.",
+          "The monitor on the station in the far right corner (facing Door 02) shows it, mirrored left to right. It is in your journal too.",
           "Flip each row of the monitor pattern left to right and light those tiles on the table in the middle of the room."
         ],
       },
@@ -247,8 +247,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "A station in this room tests your memory.",
-          "It is the round station in the north-west, with an orange ring.",
-          "Press E at the round station north-west of the table, watch the six symbols and repeat them."
+          "It is the round station on the left, between the table and Door 02, with an orange ring.",
+          "Press E at the round station between the table and Door 02, watch the six symbols and repeat them."
         ],
       },
       {
@@ -258,8 +258,8 @@ export const OBJECTIVE_SETS = {
         flag: 'puzzle.pz.number-series.done',
         required: true,
         hints: [
-          "A screen by the north wall is waiting for an answer.",
-          "It is the purple screen left of the middle of the north wall. Look at how the numbers grow.",
+          "A screen on the wall with Door 02 is waiting for an answer.",
+          "It is the purple screen on the door wall, left of the middle. Look at how the numbers grow.",
           "Look at the differences between neighbouring numbers on the purple screen, then continue their pattern."
         ],
       },
@@ -285,51 +285,51 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.o.cells',
         group: 'inspection',
-        title: "Look into the cells behind the east glass",
+        title: "Look into the cells behind the glass on the right",
         flag: 'cells.seen',
         required: true,
         hints: [
           'This room is for watching. Something is being watched.',
-          'A long glass wall runs along the east side of the room.',
-          'Stand near the glass wall in the east of the room and press E.',
+          'Facing Door 03, a long glass wall runs along the right side of the room.',
+          'Stand near the long glass wall on the right and press E.',
         ],
       },
       {
         id: 'obj.o.records',
         group: 'inspection',
-        title: "Check the records console, west side",
+        title: "Check the records console, left wall",
         flag: 'records.read',
         required: true,
         hints: [
           'Records usually live on a console.',
-          'The console stands against the west side of the room.',
-          'Walk up to the console in the west of the room and press E.',
+          'Facing Door 03, the console stands against the left wall.',
+          'Walk up to the console by the left wall and press E.',
         ],
       },
       {
         id: 'obj.o.rec',
         group: 'inspection',
-        title: "Play the tape on the lectern by the north wall",
+        title: "Play the tape on the lectern near Door 03",
         flag: 'rec.processing.heard',
         required: true,
         hints: [
           'Somebody left a message about how subjects are processed.',
-          'A tape lectern stands in the north of the room, left of the middle.',
-          'Press E at the lectern near the north wall, left of the centre.',
+          'A tape lectern stands at the far end of the room, near Door 03, left of the middle.',
+          'Press E at the lectern by the door wall, left of the centre.',
         ],
       },
       { id: 'obj.o.intercom', group: 'inspection', title: "Talk to NOVA at the intercom (optional)", flag: 'dlg.observation-intercom.done', required: false },
-      { id: 'obj.o.s04', group: 'inspection', title: "Read a file in the west cabinets (optional)", flag: 's04.read', required: false, revealedBy: 'cells.seen' },
+      { id: 'obj.o.s04', group: 'inspection', title: "Read a file in the left-wall cabinets (optional)", flag: 's04.read', required: false, revealedBy: 'cells.seen' },
       { id: 'obj.o.archive', group: 'inspection', title: "Open the locked archive cabinet (optional)", flag: 'archive.opened', required: false, revealedBy: 'puzzle.pz.maintenance-dials.done' },
       {
         id: 'obj.proceed.o',
         group: 'inspection',
-        title: "Go through Door 03 in the north wall",
+        title: "Go through Door 03 at the far end",
         flag: 'corridor.observation.entered',
         required: false,
         followUp: true,
         revealedBy: 'room.observation.inspected',
-        hints: ['Something in this room has changed.', 'A door has opened in the north wall, in the north-west corner.', 'Walk through the open door left of the north wall.'],
+        hints: ['Something in this room has changed.', 'The door at the far end of the room has opened, on the left.', 'Walk through the open door in the far left corner, opposite the entrance.'],
       },
       {
         id: 'obj.pz.timeline',
@@ -359,11 +359,11 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.cameras',
         group: 'authorization',
-        title: "Set the feeds on the west camera panel",
+        title: "Set the feeds on the left-wall camera panel",
         flag: 'puzzle.pz.camera-feeds.done',
         required: true,
         hints: [
-          "The camera panel on the west wall has a note on it.",
+          "The camera panel on the left wall (facing Door 03) has a note on it.",
           "Keep a feed on for every cell with a nameplate. Which cells have one?",
           "Turn on the feed of each cell that has a nameplate, and leave the rest off."
         ],
@@ -376,8 +376,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "Somebody hid a note where nobody looks: low down.",
-          "Look along the south wall, left of the entrance, close to the floor.",
-          "A loose vent grille sits low on the south wall, between the entrance and the intercom. Press E there."
+          "Look along the entrance wall, left of where you came in, close to the floor.",
+          "A loose vent grille sits low on the entrance wall, between the entrance and the intercom. Press E there."
         ],
       },
       {
@@ -389,31 +389,31 @@ export const OBJECTIVE_SETS = {
         hints: [
           "The monitor by the cells is locked with symbols. Subject 04 knew them.",
           "The note from the vent names three symbols.",
-          "Set the three symbols from the vent note at the monitor at the south end of the glass."
+          "Set the three symbols from the vent note at the monitor at the entrance end of the glass."
         ],
       },
       {
         id: 'obj.pz.signal',
         group: 'authorization',
-        title: "Repeat the signal at the north-wall console",
+        title: "Repeat the signal at the console by Door 03",
         flag: 'puzzle.pz.heartbeat.done',
         required: true,
         hints: [
           "A console in this room still shows the last signal from the cells.",
-          "It stands against the north wall, near the door.",
+          "It stands against the wall with Door 03, near the door.",
           "Press E at the console left of the lectern, watch the seven symbols and repeat them."
         ],
       },
       {
         id: 'obj.pz.audit',
         group: 'authorization',
-        title: "Answer the audit on the north-wall panel",
+        title: "Answer the audit on the orange panel by Door 03",
         flag: 'puzzle.pz.missing-subject.done',
         required: true,
         hints: [
           "The audit asks which subject never left. The files know.",
-          "Read the files in the cabinets on the west wall.",
-          "One of the files has no record of the subject leaving. Answer at the panel on the north wall."
+          "Read the files in the cabinets on the left wall.",
+          "One of the files has no record of the subject leaving. Answer at the orange panel on the door wall."
         ],
       },
       {
@@ -423,9 +423,9 @@ export const OBJECTIVE_SETS = {
         flag: 'puzzle.pz.cell-release.done',
         required: true,
         hints: [
-          "The cell control wants the numbers of the cells, north to south.",
+          "The cell control wants the numbers of the cells, from the door end to the entrance end.",
           "Look at the nameplates of the cells behind the glass.",
-          "Enter the nameplate numbers, north to south, at the control on the south wall, right of the bench."
+          "Enter the nameplate numbers, door end first, at the control on the entrance wall, right of the bench."
         ],
       },
       { id: 'obj.s6.observation', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.observation.all', required: false, revealedBy: 'stay.observation' },
@@ -479,8 +479,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "The lock needs a circuit. The floor has one.",
-          "A grid of contacts glows in the floor, east of the lock. The numbers must be passed in order.",
-          "Use the floor grid east of the lock. Pass 1, 2 and 3 in order, and plan the corners first."
+          "A grid of contacts glows in the floor, to the right of the lock. The numbers must be passed in order.",
+          "Use the floor grid to the right of the lock. Pass 1, 2 and 3 in order, and plan the corners first."
         ],
       },
       {
@@ -491,8 +491,8 @@ export const OBJECTIVE_SETS = {
         required: true,
         hints: [
           "A pedestal asks about the people who came before you.",
-          "The wall of names on the west wall lists them.",
-          "Count the names on the wall of names, then answer at the pedestal in the north-west."
+          "The wall of names on the left wall lists them.",
+          "Count the names on the wall of names, then answer at the pedestal in the far left corner, near the final door."
         ],
       },
       { id: 'obj.x.terminal', group: 'authorization', title: "Talk to NOVA at the chamber terminal (optional)", flag: 'dlg.exit-final.done', required: false },
@@ -506,8 +506,8 @@ export const OBJECTIVE_SETS = {
         revealedBy: 'exit.unlocked',
         hints: [
           'The lock accepted the code. The way out is open.',
-          'The exit door is at the end of the corridor, beyond the north door.',
-          'Go through the north door and walk to the end of the corridor.',
+          'The exit door is at the end of the corridor, beyond the final door.',
+          'Go through the final door and walk to the end of the corridor.',
         ],
       },
     ],

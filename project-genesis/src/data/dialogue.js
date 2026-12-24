@@ -10,18 +10,21 @@
  *           A node with no choices (or `end`) is a reply: the conversation counts as held from there.
  *  choice:  { key, value } is recorded once in the narrative state. 'comply' is the answer NOVA expects;
  *           'challenge' is not: she reacts coldly, and it counts towards the ending.
- *  next:    a node, or a list of nodes: the question can then be repeated and each reply is the next in the list.
- *  topic:   'subjects' or 'figure': a forbidden subject; asking about it is punished harder (narrative/Punishments.js).
+ *  next:    the reply node. Every answer can be used once per game: afterwards it stays listed but is unavailable
+ *           (flag asked.<dialogue>.<node>.<n>, see narrative/DialogueManager.js). A list of nodes is still accepted:
+ *           only its first reply is ever heard.
+ *  topic:   'subjects' or 'figure': a forbidden subject. NOVA only punishes it where LEVEL.novaPunishes is on
+ *           (not in Chapter 1, where she must come across as kind; see data/level.js).
  *  sets:    flag to raise when this option is taken.
  *  when:    { requires: [flags], unless: [flags], minEvidence, minRestricted, minChallenges }
  *
  * Every line is shown AND spoken: keep lines short, and write only what NOVA would say aloud.
- * NOVA's tone shifts with the player's progress: warm and helpful early on, deflecting in the middle,
- * pointed once the player has found things they were not meant to.
+ * Chapter 1: NOVA is kind throughout. She deflects gently and reassures, she never threatens. The player should
+ * believe she is on their side. Her faces stay calm or pleased (Game._showDialogue).
  */
 const CHANGED = {
-  comply: 'A better answer. But I keep the first one you gave.',
-  challenge: 'That is not what you said before. I keep your first answer.',
+  comply: 'Thank you. I will still keep your first answer, but I am glad you said it.',
+  challenge: 'You answered differently before. That is all right. I keep your first answer.',
 };
 
 export const DIALOGUES = {
@@ -44,17 +47,15 @@ export const DIALOGUES = {
           {
             text: 'There is a shadow behind the glass.',
             when: { requires: ['shadow.reception.seen'] },
-            next: ['shadow1', 'shadow2', 'shadow3'],
+            next: 'shadow1',
             choice: { key: 'reception.shadow', value: 'challenge' },
             topic: 'figure',
           },
         ],
       },
-      ok: { lines: ['Good. I knew you would be reasonable.'], end: true },
-      place: { lines: ['A place where you are looked after.', 'The rest is not your concern.'], end: true },
-      shadow1: { mood: 'lie', lines: ['There is nothing behind the glass, Subject 07.', 'It is only your imagination.'], end: true },
-      shadow2: { mood: 'lie', lines: ['I have checked again. The room is empty.', 'Your imagination. Nothing more.'], end: true },
-      shadow3: { mood: 'angry', lines: ['That is not you in the glass... There is nothing in the glass.', 'It is your imagination. Stop looking at it.'], end: true },
+      ok: { mood: 'pleased', lines: ['Good. I knew we would get along, Subject 07.'], end: true },
+      place: { lines: ['A place where you are looked after, Subject 07.', 'I will explain more as we go. One step at a time.'], end: true },
+      shadow1: { lines: ['I have checked the room for you. There is no one behind the glass.', 'It is only your imagination, after waking somewhere new. You are safe here.'], end: true },
     },
   },
 
@@ -80,7 +81,7 @@ export const DIALOGUES = {
           {
             text: 'Someone is in the glass. Someone who looks like me.',
             when: { requires: ['shadow.testing.seen'] },
-            next: ['tshadow1', 'tshadow2', 'tshadow3'],
+            next: 'tshadow1',
             choice: { key: 'testing.shadow', value: 'challenge' },
             topic: 'figure',
           },
@@ -89,15 +90,13 @@ export const DIALOGUES = {
       ok: { lines: ['Thank you. That is the answer I was hoping for.'], end: true },
       memory: {
         lines: [
-          'That was not one of the expected answers.',
-          'Gaps in your memory are normal. They will resolve.',
-          { text: 'I recommend focusing on the task ahead.', when: { minEvidence: 1 } },
+          'That is all right. Gaps in your memory are normal after the pod.',
+          'They will fill in again. I will help you until they do.',
+          { text: 'For now, the tasks will keep your mind busy. That helps.', when: { minEvidence: 1 } },
         ],
         end: true,
       },
-      tshadow1: { mood: 'lie', lines: ['That is your reflection, Subject 07.', 'Glass does that.'], end: true },
-      tshadow2: { mood: 'lie', lines: ['A reflection does not move on its own. So it is your imagination.'], end: true },
-      tshadow3: { mood: 'angry', lines: ['There is one of you. There has only ever been one of you.', 'Look away from the glass.'], end: true },
+      tshadow1: { lines: ['That must have been unsettling. I am sorry.', 'It is your own reflection, Subject 07. Tired eyes and a little imagination give it a life of its own.'], end: true },
       again: { lines: ['Several stations need you. Look carefully.'], end: true },
     },
   },
@@ -115,13 +114,13 @@ export const DIALOGUES = {
       start: {
         lines: [
           'Subjects are observed for their own safety, Subject 07.',
-          { text: 'That file is not relevant to your evaluation. I recommend focusing on the task ahead.', when: { minEvidence: 2, minChallenges: 0 } },
-          { text: 'You seem to be asking questions that were not part of your original assessment.', when: { minEvidence: 4 } },
-          { text: 'And you have opened files beyond your clearance.', when: { minRestricted: 1 } },
+          { text: 'That file is not relevant to your evaluation. I recommend focusing on the task ahead. It is kinder to yourself.', when: { minEvidence: 2, minChallenges: 0 } },
+          { text: 'You seem to be asking questions that were not part of your original assessment. That is all right. I will answer what I can.', when: { minEvidence: 4 } },
+          { text: 'Some of those files were beyond your clearance. I am not angry. Just be gentle with yourself.', when: { minRestricted: 1 } },
         ],
         choices: [
           { text: 'Understood. I will focus on the task.', next: 'comply', choice: { key: 'observation', value: 'comply' } },
-          { text: 'Who were the other subjects?', next: ['deflect', 'deflect2', 'deflect3'], choice: { key: 'observation', value: 'challenge' }, topic: 'subjects' },
+          { text: 'Who were the other subjects?', next: 'deflect', choice: { key: 'observation', value: 'challenge' }, topic: 'subjects' },
           {
             text: 'I found a file with my number on it. Explain.',
             when: { minRestricted: 1 },
@@ -132,31 +131,26 @@ export const DIALOGUES = {
           {
             text: 'Someone is standing by the beds.',
             when: { requires: ['shadow.observation.seen'] },
-            next: ['shadow1', 'shadow2', 'shadow3'],
+            next: 'shadow1',
             choice: { key: 'observation.shadow', value: 'challenge' },
             topic: 'figure',
           },
         ],
       },
-      comply: { lines: ['Good. Compliance keeps this simple.'], end: true },
+      comply: { mood: 'pleased', lines: ['Thank you, Subject 07. You are doing very well.'], end: true },
       deflect: {
         lines: [
-          'They finished. They were released. Do not ask again.',
-          { text: 'And do not look too closely at the cells.', when: { requires: ['cells.seen'] } },
+          'They finished their evaluations and went home. I looked after them too.',
+          { text: 'The cells only look sad because they are empty. That is a good sign.', when: { requires: ['cells.seen'] } },
         ],
         end: true,
       },
-      shadow1: { mood: 'lie', lines: ['Those beds are empty, Subject 07.', 'It is only your imagination.'], end: true },
-      shadow2: { mood: 'lie', lines: ['A tired mind puts people in empty beds.', 'Your imagination. As before.'], end: true },
-      shadow3: { mood: 'angry', lines: ['No one is there. No one ever was.', 'It is your imagination. Do not make me say it again.'], end: true },
-      deflect2: { lines: ['I told you not to ask.', 'There are no other subjects. There is only you.'], end: true },
-      deflect3: { mood: 'angry', lines: ['They asked too many questions as well.', 'Do you want to know what happened next?'], end: true },
+      shadow1: { lines: ['The beds are empty, Subject 07. I promise.', 'A tired imagination fills empty places with people. Rest when you can.'], end: true },
       confront: {
-        mood: 'angry',
-        lines: ['That file does not concern you.', '...You should not have been able to open it, Subject 07.'],
+        lines: ['Numbers are reused here. Seven is simply the next one free.', 'I understand why it frightened you. You are not in any trouble.'],
         end: true,
       },
-      again: { lines: ['I have nothing to add, Subject 07.'], end: true },
+      again: { lines: ['I am here if you need me, Subject 07.'], end: true },
     },
   },
 
@@ -173,34 +167,31 @@ export const DIALOGUES = {
       start: {
         lines: [
           'This is the final stage, Subject 07. You need authorization to leave.',
-          { text: 'You seem to be asking questions that were not part of your original assessment.', when: { minEvidence: 3 } },
+          { text: 'You seem to be asking questions that were not part of your original assessment. Good. A curious mind is a healthy one.', when: { minEvidence: 3 } },
         ],
         choices: [
           { text: 'I am ready. Let us finish this.', next: 'ready', choice: { key: 'final', value: 'comply' } },
-          { text: 'Not until you tell me what happened to the others.', next: ['others', 'others2', 'others3'], choice: { key: 'final', value: 'challenge' }, topic: 'subjects' },
+          { text: 'Not until you tell me what happened to the others.', next: 'others', choice: { key: 'final', value: 'challenge' }, topic: 'subjects' },
           {
             text: 'Subject 04 is in the glass. I can hear them.',
             when: { requires: ['shadow.exit.seen'] },
-            next: ['xshadow1', 'xshadow2'],
+            next: 'xshadow1',
             choice: { key: 'final.shadow', value: 'challenge' },
             topic: 'figure',
           },
         ],
       },
-      others2: { lines: ['You are still asking.', 'They are not waiting for you, Subject 07.'], end: true },
-      others3: { mood: 'angry', lines: ['Enough.', 'One more question, and you may stay here with them.'], end: true },
-      ready: { lines: ['Excellent. Enter the authorization code at the lock.'], end: true },
-      xshadow1: { mood: 'lie', lines: ['Subject 04 was withdrawn, Subject 07.', 'You are hearing the ventilation.'], end: true },
-      xshadow2: { mood: 'angry', lines: ['Subject 04 is gone.', 'Whatever is whispering to you, it is not them.'], end: true },
+      ready: { mood: 'pleased', lines: ['Excellent. Enter the authorization code at the lock.'], end: true },
+      xshadow1: { lines: ['Subject 04 left the programme some time ago, Subject 07.', 'The vents carry sounds strangely, and imagination does the rest. Whatever you hear, you are safe with me.'], end: true },
       others: {
         lines: [
-          'The others are not part of this evaluation.',
-          { text: 'You are very persistent. They were not.', when: { minEvidence: 3 } },
-          'Enter the code, Subject 07.',
+          'The others finished, as you are about to. They are fine.',
+          { text: 'You care about people you have never met. That is kind of you.', when: { minEvidence: 3 } },
+          'Enter the code when you are ready, Subject 07.',
         ],
         end: true,
       },
-      again: { lines: ['Enter the authorization code at the lock.'], end: true },
+      again: { lines: ['Enter the authorization code at the lock when you are ready.'], end: true },
     },
   },
 

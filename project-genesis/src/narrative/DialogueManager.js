@@ -3,25 +3,41 @@ import { evaluate } from './Conditions.js';
 /**
  * Conversation runner (DOM-free). The UI asks for view() and calls choose(i).
  * After a reply, the answers of the `hub` node are offered again (view().followUps) so the player can hear
- * how NOVA reacts to each of them. Only the first answer per key is recorded in state.narrative.choices, so a
+ * how NOVA reacts to the others. Only the first answer per key is recorded in state.narrative.choices, so a
  * player cannot farm the ending by re-asking. Reaching an ending node raises the conversation's doneFlag.
- * A choice whose `next` is a list can be asked again and again: each time gives the next reply in the list.
+ * Every answer can be used ONCE per game: afterwards it stays listed (asked: true) but cannot be picked again,
+ * also when the conversation is opened again later. Remembered as the flag asked.<dialogue>.<node>.<n> (n = its
+ * place in the node's own list), so it is saved and loaded with the other flags.
  * Events: dialogue:started { id }, dialogue:choice { id, key, value }, dialogue:ended { id } (once per opening)
  */
 export class DialogueManager {
-  constructor({ bus, state, dialogues, journal = null }) {
+  /** `stern`: an unwanted answer gets a cold face. Off while NOVA is kind (Chapter 1, LEVEL.novaPunishes). */
+  constructor({ bus, state, dialogues, journal = null, stern = true }) {
+    this.stern = stern;
     this.bus = bus;
     this.state = state;
     this.dialogues = dialogues;
     this.journal = journal;
     this.active = null;
-    this.timesAsked = new Map(); // repeatable choice -> how often it was asked in this game session
+  }
+
+  /** The flag that remembers that this answer was used. */
+  _askedFlag(c) {
+    const def = this._def();
+    for (const [nodeId, node] of Object.entries(def.nodes)) {
+      const n = (node.choices ?? []).indexOf(c);
+      if (n >= 0) return `asked.${def.id}.${nodeId}.${n}`;
+    }
+    return null;
+  }
+
+  _used(c) {
+    return this.state.getFlag(this._askedFlag(c));
   }
 
   /** Forget how often questions were asked (new game or retry). */
   reset() {
     this.active = null;
-    this.timesAsked.clear();
   }
 
   _ctx() {
@@ -34,7 +50,7 @@ export class DialogueManager {
     if (!def) return null;
     const entry = def.entry.find((e) => evaluate(e.when, this._ctx()));
     if (!entry) return null;
-    this.active = { id, node: entry.node, asked: new Set(), reaction: null, changed: null, finished: false, intro };
+    this.active = { id, node: entry.node, reaction: null, changed: null, finished: false, intro };
     if (def.journal && this.journal) this.journal.add(def.journal);
     this.bus.emit('dialogue:started', { id });
     return this._arrive();
@@ -52,16 +68,18 @@ export class DialogueManager {
     return (node?.choices ?? []).filter((c) => evaluate(c.when, this._ctx()));
   }
 
+  /** A node with nothing left to answer is a reply: the conversation counts as held from there. */
   _ended() {
     const node = this._node();
-    return !!node.end || this._visible(node).length === 0;
+    const options = this._visible(node);
+    return !!node.end || options.length === 0 || options.every((c) => this._used(c));
   }
 
-  /** The answers on offer now: the node's own, or the hub's once a reply has been given. */
+  /** The answers listed now: the node's own, or the hub's once a reply has been given. Used ones stay listed. */
   _options() {
     if (!this._ended()) return this._visible(this._node());
     const options = this._visible(this._def().nodes[this._def().hub]);
-    return options.some((c) => !this.active.asked.has(c)) ? options : [];
+    return options.some((c) => !this._used(c)) ? options : [];
   }
 
   /** Entering a node: a terminal node finishes the conversation. */
@@ -85,7 +103,7 @@ export class DialogueManager {
       .map((l) => (typeof l === 'string' ? l : l.text));
     if (this.active.changed) lines.unshift(this.active.changed);
     const ended = this._ended();
-    const options = this._options().map((c, index) => ({ index, text: c.text, asked: this.active.asked.has(c) }));
+    const options = this._options().map((c, index) => ({ index, text: c.text, asked: this._used(c) }));
     return {
       id: def.id,
       tag: def.tag,
@@ -95,7 +113,7 @@ export class DialogueManager {
       followUps: ended ? options : [],
       reaction: this.active.reaction,
       topic: this.active.topic ?? null,
-      mood: node.mood ?? { expected: 'pleased', unexpected: 'cold' }[this.active.reaction] ?? 'calm',
+      mood: node.mood ?? { expected: 'pleased', unexpected: this.stern ? 'cold' : 'calm' }[this.active.reaction] ?? 'calm',
       ended,
     };
   }
@@ -103,14 +121,9 @@ export class DialogueManager {
   choose(index) {
     if (!this.active) return null;
     const c = this._options()[index];
-    if (!c || this.active.asked.has(c)) return null;
-    let next = c.next;
-    if (Array.isArray(next)) {
-      const n = this.timesAsked.get(c) ?? 0;
-      this.timesAsked.set(c, n + 1);
-      next = c.next[Math.min(n, c.next.length - 1)];
-      if (n + 1 >= c.next.length) this.active.asked.add(c);
-    } else this.active.asked.add(c);
+    if (!c || this._used(c)) return null; // an answer already used is unavailable
+    const next = Array.isArray(c.next) ? c.next[0] : c.next;
+    this.state.setFlag(this._askedFlag(c), true);
     this.active.changed = null;
     this.active.reaction = null;
     this.active.topic = c.topic ?? null;

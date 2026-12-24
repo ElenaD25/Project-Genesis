@@ -56,6 +56,47 @@ export class UIManager {
     $('set-voice').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-voice-name').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-diff').addEventListener('change', () => handlers.onSettings(this.readSettings()));
+    this._buildAsk();
+  }
+
+  /**
+   * The free-question box under a NOVA panel. While the player types, the game's own keys (E, F, H, 1-4, WASD)
+   * stay out of it; ESC still closes the panel. T or a click puts the cursor in the box.
+   */
+  _buildAsk() {
+    this.askInput = h('input', { id: 'nova-ask-input', type: 'text', maxlength: '140', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ask NOVA anything…  (press T to type, Enter to ask)' });
+    this.askForm = h(
+      'form',
+      {
+        id: 'nova-ask',
+        class: 'hidden',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const text = this.askInput.value.trim();
+          if (!text) return;
+          this.askInput.value = '';
+          this.askInput.blur(); // E closes the panel again; T types the next question
+          this.handlers.onAsk?.(text);
+        },
+      },
+      this.askInput,
+      h('button', { type: 'submit', class: 'btn small-btn', id: 'nova-ask-btn' }, 'ASK'),
+    );
+    const keep = (e) => {
+      if (e.code !== 'Escape') e.stopPropagation();
+    };
+    this.askInput.addEventListener('keydown', keep);
+    this.askInput.addEventListener('keyup', keep);
+    this.askedLine = h('div', { id: 'panel-asked', class: 'hidden' });
+    this.el.panelBody.before(this.askedLine);
+    this.el.panelAction.after(this.askForm);
+  }
+
+  /** Puts the cursor in NOVA's question box (key T). */
+  focusAsk() {
+    if (this.askForm.classList.contains('hidden')) return false;
+    this.askInput.focus();
+    return true;
   }
 
   readSettings() {
@@ -183,7 +224,12 @@ export class UIManager {
    * `action` = { label } shows "Press F - label" under the panel. A choice with `asked` is shown as already used.
    * `reaction` = 'expected' | 'unexpected' shows how NOVA took the last answer.
    */
-  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, mood = 'calm', novaLines = false }) {
+  /** `ask`: offer the free-question box (NOVA panels). `asked`: the question the player typed, shown above NOVA's reply. */
+  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, mood = 'calm', novaLines = false, ask = false, asked = null }) {
+    this.askForm.classList.toggle('hidden', !ask);
+    if (!ask) this.askInput.blur();
+    this.askedLine.classList.toggle('hidden', !asked);
+    this.askedLine.textContent = asked ? `You: \u201C${asked}\u201D` : '';
     if (novaLines) this.face.show(mood);
     else this.face.hide();
     this.el.panel.classList.toggle('with-face', novaLines);
@@ -204,7 +250,14 @@ export class UIManager {
     box.replaceChildren(
       ...(choicesLabel ? [h('div', { class: 'choices-label' }, choicesLabel)] : []),
       ...(choices ?? []).map((c, i) =>
-        h('button', { 'data-choice': i, class: c.asked ? 'asked' : '', onclick: () => this.handlers.onChoice?.(c.index) }, h('span', { class: 'key' }, String(i + 1)), c.text),
+        // An answer already used stays in the list, ticked, and cannot be picked again
+        h(
+          'button',
+          { 'data-choice': i, class: c.asked ? 'asked' : '', disabled: !!c.asked, title: c.asked ? 'Already asked' : null, onclick: () => !c.asked && this.handlers.onChoice?.(c.index) },
+          h('span', { class: 'key' }, c.asked ? '\u2713' : String(i + 1)),
+          c.text,
+          c.asked ? h('span', { class: 'asked-tag' }, 'ASKED') : null,
+        ),
       ),
     );
     this.el.panelAction.classList.toggle('hidden', !action);
@@ -226,6 +279,8 @@ export class UIManager {
 
   hidePanel() {
     this.face.hide();
+    this.askInput.blur();
+    this.askInput.value = '';
     this.el.panel.classList.add('hidden');
   }
 

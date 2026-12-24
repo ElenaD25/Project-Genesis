@@ -108,7 +108,7 @@ export const JOURNAL = {
     id: 'jr.lamp-rack',
     category: 'observation',
     title: 'Lamp rack',
-    text: 'Five lamps on the west wall. Some are lit, some are dark. They are arranged in a column and have been kept in this state on purpose.',
+    text: 'Five lamps on the left wall. Some are lit, some are dark. They are arranged in a column and have been kept in this state on purpose.',
   },
   'jr.switch-panel': {
     id: 'jr.switch-panel',
@@ -148,7 +148,7 @@ export const JOURNAL = {
     id: 'jr.cells',
     category: 'observation',
     title: 'Observation cells',
-    text: 'Three glass cells line the east wall. From north to south their nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06. The cells are empty, but the beds are made and a cup stands beside one of them.\n\nPrevious subjects existed. They were here, and not very long ago.',
+    text: 'Three glass cells line the right-hand wall. From the door end to the entrance end their nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06. The cells are empty, but the beds are made and a cup stands beside one of them.\n\nPrevious subjects existed. They were here, and not very long ago.',
   },
   'jr.rec-processing': {
     id: 'jr.rec-processing',

@@ -159,7 +159,7 @@ export const PUZZLES = {
     trigger: 'entry-panel',
     requires: { flags: ['clock.seen'] },
     lockedMessage: {
-      guided: 'The panel wants a time. A clock on the east wall stopped at some point. Look at it first.',
+      guided: 'The panel wants a time. A clock on the wall right of the desk stopped at some point. Look at it first.',
       standard: 'The panel wants a time. Something in this room stopped at one.',
       expert: 'Arrival time required.',
     },
@@ -168,7 +168,7 @@ export const PUZZLES = {
     effects: [{ type: 'setPropColor', id: 'entry-keypad', color: 0x34f5a1 }],
     hints: [
       'Something in this room stopped at the moment you arrived.',
-      'A clock hangs on the east wall. Read where its hands stopped.',
+      'A clock hangs on the wall right of the desk. Read where its hands stopped.',
       'The panel wants hours, then minutes: four digits, with a zero in front of a single-digit hour.',
       'The short hand shows the hour. For the long hand, each number on the face is five minutes past the hour.',
       'It was very early in the morning. Your journal (J) kept a note about the clock.',
@@ -186,7 +186,7 @@ export const PUZZLES = {
     trigger: 'supply-locker',
     requires: { flags: ['tally.seen'] },
     lockedMessage: {
-      guided: 'The lock counts days. Somebody counted theirs on the south wall, near the corner.',
+      guided: 'The lock counts days. Somebody counted theirs on the entrance wall, near the corner.',
       standard: 'The lock counts days. Someone in this room was counting.',
       expert: 'DAYS: ___',
     },
@@ -195,7 +195,7 @@ export const PUZZLES = {
     effects: [{ type: 'setPropColor', id: 'locker-light', color: 0x34f5a1 }],
     hints: [
       'Someone kept count of their days on a wall of this room.',
-      'Read the tally marks on the south wall again: full groups of five, and one short group.',
+      'Read the tally marks on the entrance wall again: full groups of five, and one short group.',
       'Count the full groups, multiply by five, then add the marks of the short group.',
       'Your journal (J) noted how many groups there are when you read the wall.',
       'The lock takes three digits. If your total has a different number of digits, count the groups again.',
@@ -212,7 +212,7 @@ export const PUZZLES = {
     trigger: 'test-grid',
     requires: { flags: ['station.viewed'] },
     lockedMessage: {
-      guided: 'The table needs a reference pattern. The monitor on the station in the north-east shows one.',
+      guided: 'The table needs a reference pattern. The monitor on the station in the far right corner shows one.',
       standard: 'The table needs a reference pattern. Find it first.',
       expert: 'No reference loaded.',
     },
@@ -362,7 +362,7 @@ export const PUZZLES = {
     trigger: 'vitals-monitor',
     requires: { flags: ['vent.found'] },
     lockedMessage: {
-      guided: 'Scratched into the casing: "04 \u2014 check the vent." A grille low on the south wall, left of the entrance, is loose.',
+      guided: 'Scratched into the casing: "04 \u2014 check the vent." A grille low on the entrance wall, left of where you came in, is loose.',
       standard: 'Scratched into the casing: "04 \u2014 check the vent."',
       expert: 'Locked.',
     },
@@ -412,7 +412,7 @@ export const PUZZLES = {
     trigger: 'audit-panel',
     requires: { flags: ['s04.read'] },
     lockedMessage: {
-      guided: 'The audit needs subject files. The filing cabinets on the west wall hold them.',
+      guided: 'The audit needs subject files. The filing cabinets on the left wall hold them.',
       standard: 'The audit needs subject files.',
       expert: 'Records missing.',
     },
@@ -424,7 +424,7 @@ export const PUZZLES = {
     reward: {},
     effects: [{ type: 'setPropColor', id: 'audit-panel', color: 0x34f5a1 }],
     hints: [
-      'The filing cabinets on the west wall hold the files of the subjects.',
+      'The filing cabinets on the left wall hold the files of the subjects.',
       'One file says the subject was withdrawn, and that no record shows them leaving.',
       'Read each file to the end. Compare how each one finishes.',
       'Your journal (J) keeps every file you have read.',
@@ -438,19 +438,19 @@ export const PUZZLES = {
     type: 'combo',
     mandatory: true,
     title: 'Cell control',
-    description: 'Enter the occupant numbers of the cells, from north to south.',
+    description: 'Enter the occupant numbers of the cells, starting with the cell nearest Door 03.',
     trigger: 'cell-control',
     requires: { flags: ['cells.seen'] },
     lockedMessage: 'The control wants the numbers of the cells. Look through the observation glass first.',
-    config: { solution: '030406', label: 'OCCUPANTS, NORTH TO SOUTH' },
+    config: { solution: '030406', label: 'OCCUPANTS, DOOR END FIRST' },
     reward: {},
     effects: [{ type: 'setPropColor', id: 'cell-control-body', color: 0x34f5a1 }],
     hints: [
       'Each cell has a nameplate with a subject number.',
-      'Read the plates in order, from north to south.',
+      'Read the plates in order, starting with the cell nearest Door 03.',
       'Write each plate\u2019s two digits one after the other.',
-      'North is the far end of the room, away from the entrance.',
-      'Six digits in all: two for each cell, in the order you pass them walking from north to south.',
+      'Start at the cell closest to Door 03 and walk towards the entrance.',
+      'Six digits in all: two for each cell, in the order you pass them walking from Door 03 to the entrance.',
     ],
   },
 

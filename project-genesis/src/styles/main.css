@@ -431,3 +431,20 @@ body:has(#panel:not(.hidden), #puzzle:not(.hidden), #inventory:not(.hidden), #jo
 /* Subject 06 */
 .toast.whisper { font-style: italic; color: rgba(225, 235, 255, 0.85); background: rgba(10, 12, 30, 0.55); border-color: rgba(255, 200, 87, 0.45); letter-spacing: 0.04em; }
 .slot.gold .ico { color: #ffc857; text-shadow: 0 0 10px rgba(255, 200, 87, 0.7); }
+
+/* Answers already used in a conversation: still listed, ticked, unavailable */
+.panel-choices button.asked, .panel-choices button:disabled { opacity: 0.38; cursor: not-allowed; background: rgba(120, 120, 150, 0.08); border-color: rgba(160, 160, 190, 0.3); }
+.panel-choices button:disabled:hover { background: rgba(120, 120, 150, 0.08); }
+.panel-choices .asked .key { color: #34f5a1; }
+.panel-choices .asked-tag { margin-left: 8px; font-size: 10px; letter-spacing: 0.12em; color: #34f5a1; }
+/* Free questions to NOVA */
+#nova-ask { display: flex; gap: 6px; margin-top: 8px; }
+#nova-ask.hidden { display: none; }
+#nova-ask-input { flex: 1; min-width: 0; padding: 6px 10px; background: rgba(34, 211, 238, 0.07); border: 1px solid rgba(34, 211, 238, 0.45); border-radius: 6px; color: #e8e6ff; font: inherit; font-size: 13px; }
+#nova-ask-input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 10px rgba(34, 211, 238, 0.35); }
+#nova-ask-btn { padding: 4px 14px; }
+#panel-asked { margin: 0 0 5px; font-size: 12px; color: rgba(232, 230, 255, 0.6); font-style: italic; }
+#panel-asked.hidden { display: none; }
+/* Prompt over an object already inspected */
+#prompt-text .inspected { margin-left: 6px; font-size: 0.85em; letter-spacing: 0.08em; color: #34f5a1; }
+#prompt-text .inspected.open { color: #ffc857; }

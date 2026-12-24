@@ -100,7 +100,7 @@ Known limitations / assumptions:
 ## Phase 3 - THE ARRIVAL (four-room demo level)
 
 Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corridors. Each room is a 20x16 m template:
-finish its inspection and the north door opens; solve its mandatory puzzles and the exit door at the end of the
+finish its inspection and the room's numbered door opens; solve its mandatory puzzles and the exit door at the end of the
 corridor opens (green status light). Walking through it fades to the next room, where a checkpoint is saved.
 
 **Puzzles (20 mandatory, 9 types):** Reception 3, Testing Room 6, Observation Room 8, Exit Chamber 3 (with the keypad).
@@ -114,14 +114,24 @@ wrong answer to any mandatory puzzle costs a life like before.
 Observation Room (the "processing sequence"), so the player has to find and apply it.
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
 a personality that changes with the evidence found. Journal entries marked optional/restricted are the evidence.
-After each reply the other answers can be tried too; only the first answer counts towards the ending.
+After each reply the other answers can be tried too; only the first answer counts towards the ending. Every answer can
+be used once per game: afterwards it stays listed, ticked and greyed ("ASKED"), and cannot be picked again, also when the
+conversation is opened later (flags `asked.<dialogue>.<node>.<n>`, saved like every flag).
+**Free questions** (`src/narrative/NovaChat.js`): every NOVA panel has a box "Ask NOVA anything" (T or a click to type,
+Enter to ask). NOVA recognises the topic by keywords and answers kindly, offline. Asked for help she names the next task
+in the list; asked for an answer or a code she refuses; she knows the coin balance; questions about the glass, Subject 04
+or the other subjects get reassurance. Nothing typed counts as a choice, a hint or a challenge, and nothing is punished.
 **Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here (the advertisement on television,
 the application, the letter of admission, the arrival), told by NOVA, and ends
 with the first steps out of the pod, where the player takes over. Space, Enter or Esc skips it; Continue and Retry do not play it.
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
 player's system and can be chosen or switched off in Settings; the text is always shown.
 **Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.
-**Punishments** (`src/narrative/Punishments.js`): an unwanted question brings exactly one punishment when the panel is closed.
+**Chapter 1: NOVA is kind** (`LEVEL.novaPunishes: false` in `src/data/level.js`). No punishment, glitch or "unexpected
+answer" alarm anywhere in the four rooms, and her face stays calm or pleased. Her replies reassure ("your imagination",
+"you are safe here") instead of threatening. If the player stares at the figure in the glass she only worries
+("Are you all right, Subject 07?"). The punishment system below is kept, switched off, for a later chapter.
+**Punishments** (`src/narrative/Punishments.js`, off in Chapter 1): an unwanted question brings exactly one punishment when the panel is closed.
 Durations: blurred sight 10 s, watched 5 s, vertigo 10 s, seizures 10 s, power off 15 s, disoriented 13 s, exhausted 10 s
 (walking at a fifth of the pace), false life count 30 s. Questions about the other subjects or the figure draw from the
 harsher list, and so does looking for the figure for more than three seconds (only once the player has noticed it, and
@@ -134,22 +144,30 @@ Vertigo and seizures also disturb the steering and the view (`unsteadiness`).
 irregular glimpses, and is gone when the player comes close. Every room has three or four glass panes on its walls
 (`wallGlass` in `rooms.js`, listed in `shadow.glass`); `GlassFigures` keeps the figure in one pane at a time and moves it to
 another pane near the player (one in view if possible) after each glimpse. It is Subject 04, and it is faint: a blurred
-shape at most about a third opaque (`FADED`), easy to miss unless you look. Once seen, NOVA can be asked about it, and denies it every time.
+shape at most about a third opaque (`FADED`), easy to miss unless you look. Once seen, NOVA can be asked about it once, and gently calls it imagination.
 **Subject 04** whispers from the Testing Room on (`whispers` in each room): each time the figure appears, at most every 25 s,
 a quiet line in another voice with a breath sound, shown as a gold toast. These are the hints Subject 04 left behind.
-**Left behind for Chapter 2:** at a one-way door, choosing to stay makes three of Subject 04's things appear low in
-that room (Reception, Testing, Observation: 9 in all). Picked up, they go into the inventory as gold items marked for
+**Left behind for Chapter 2:** at a one-way door, choosing to stay reveals three of Subject 04's hiding places in
+that room (Reception, Testing, Observation: 9 in all). Nothing lies on the floor: like the vent note, each is a special
+place (a loose skirting tile, a service hatch behind the desk, a cracked wall tile, a baseboard, a small wall cabinet, a
+panel with a missing screw, a wall tile between the cabinets, a box taped behind the archive cabinet, a loose floor
+tile). A faint gold "04" scratch shows on each once the player stays; opening it moves the cover. Picked up, they go into the inventory as gold items marked for
 Chapter 2 (`chapter2: true` in `items.js`), are kept in the save, and are counted on the ending screen.
 Staying is offered only once per room: having stayed, the next walk up to the door takes the player straight through.
 **Subject 04** left everything behind: the access chip S-04 under the bench, the margin note in their file ("I never
 left"), the desk-log note, the vent note, the 9 Chapter 2 items and the whispers. Subject 06 is still on the official
 records (visitor log, cell nameplate, released file, wall of names). Internal ids (`item.chip-s06`, `s6.*`) are
 unchanged so older saves still load.
+**Inspected objects:** once looked at, an object's floating marker turns green and gets a ring, it glows green when the
+player is near, and the prompt adds "✓ INSPECTED". If its puzzle (or item use) is still to do the marker is amber and the
+prompt says "✓ INSPECTED · STILL TO SOLVE" (flags `seen.<room>.<id>`).
+**Directions:** no compass words. Tasks and hints say "left / right wall (facing Door 0N)", "the door end", "the entrance
+wall", or name a landmark ("right of the long desk", "the capsule you woke up in").
 **Door panels:** "Inspection complete" appears only once every task of the room is done and the corridor exit to the
 next room has opened (flag `room.<id>.exitOpen`). Before that the panel says the door is unlocked and how many tasks are
 still open, and the banners say "DOOR UNLOCKED" / "ALL TASKS DONE".
 **End of Chapter 1:** after the final code the exit opens and the player walks out on their own (task "Walk out through
-the open exit door"). The figure is gone from the glass now, and NOVA no longer punishes a look. If the player looks into
+the open exit door"). The figure is gone from the glass now. If the player looks into
 a pane for 1.5 s, hoping to see it, NOVA notices and calms them (`dlg.glass-calm`: no punishment, nothing counts towards
 the ending). Walking through the exit shows the ending. A save made during the walk resumes there.
 While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).

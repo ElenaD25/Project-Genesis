@@ -365,12 +365,12 @@ export class RoomManager {
     return 0;
   }
 
-  /** Subtle emissive highlight on an interactable's props while the player is in range. */
-  setHighlight(interactable, on) {
+  /** Subtle emissive highlight on an interactable's props while the player is in range (green once fully inspected). */
+  setHighlight(interactable, on, color = 0x22d3ee) {
     for (const propId of interactable.def.highlight ?? []) {
       const m = this.props.get(propId);
       if (!m) continue;
-      m.material.emissive.setHex(on ? 0x22d3ee : m.userData.baseEmissive);
+      m.material.emissive.setHex(on ? color : m.userData.baseEmissive);
       m.material.emissiveIntensity = on ? 0.55 : m.userData.baseIntensity;
     }
   }

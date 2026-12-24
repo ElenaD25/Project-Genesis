@@ -40,7 +40,15 @@ export class HUD {
       this.prompt.classList.add('hidden');
       return;
     }
-    this.promptText.textContent = text;
+    // "\u2713 INSPECTED ..." (an object already looked at) is shown in green after the action
+    const at = text.indexOf('\u2713');
+    this.promptText.textContent = at < 0 ? text : text.slice(0, at).trimEnd() + ' ';
+    if (at >= 0) {
+      const tag = document.createElement('span');
+      tag.className = text.includes('STILL TO SOLVE') ? 'inspected open' : 'inspected';
+      tag.textContent = text.slice(at);
+      this.promptText.append(tag);
+    }
     this.prompt.classList.remove('hidden');
   }
 

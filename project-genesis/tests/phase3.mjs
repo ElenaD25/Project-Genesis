@@ -17,6 +17,7 @@ import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerContr
 import { DotsPuzzle } from '../src/puzzles/puzzles/DotsPuzzle.js';
 import { GlassShadow, GlassFigures, FigureBehind, APPEARS, STAYS, FADED } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
+import { NovaChat, TOPICS, MAX_QUESTION } from '../src/narrative/NovaChat.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
 import { ExitController } from '../src/world/ExitController.js';
@@ -169,7 +170,7 @@ function world(storage = new MemoryStorage()) {
   const journal = new JournalManager({ bus, state, entries: JOURNAL });
   const puzzles = new PuzzleManager({ bus, state, defs: PUZZLES, registry: PuzzleRegistry.withDefaults(), ctx: { codes } });
   const progress = new RoomProgress({ bus, state, puzzles: PUZZLES, rooms: ROOMS });
-  const dialog = new DialogueManager({ bus, state, dialogues: DIALOGUES, journal });
+  const dialog = new DialogueManager({ bus, state, dialogues: DIALOGUES, journal, stern: !!LEVEL.novaPunishes });
   const objectives = new ObjectiveManager({ bus, state, set: OBJECTIVE_SETS.reception });
   const exit = new ExitController({ bus, state, codes, level: LEVEL, lock: ROOMS.exit.lock });
   const save = new SaveManager({ bus, state, known: knownIds(), storage, debounceMs: 0 });
@@ -282,22 +283,35 @@ const solveRoom = (w, room, skip = []) => {
   check('an unwanted answer gets a cold reaction and NOVA notes the contradiction', r.reaction === 'unexpected' && /first answer/.test(r.lines[0]) && r.lines.length > 1);
   check('trying other answers never changes the recorded one', w4.state.narrative.choices['testing.brief'] === 'comply' && n(w4, 'dialogue:choice') === 1 && n(w4, 'dialogue:ended') === 1);
   check('with every answer heard, nothing more is offered', r.followUps.length === 0);
-  check('the answers can be heard again when reopening the conversation', w4.dialog.begin('dlg.testing-brief').followUps.length === 2);
+  const again = w4.dialog.begin('dlg.testing-brief');
+  check('used answers stay unavailable when the conversation is opened again', again.followUps.length === 0 && again.choices.length === 0 && w4.dialog.choose(0) === null);
+  // One answer used, then the conversation is closed and reopened: it is still listed, ticked, and refused
+  const w6 = world();
+  w6.dialog.begin('dlg.observation-intercom');
+  w6.dialog.choose(1);
+  w6.dialog.close();
+  let re = w6.dialog.begin('dlg.observation-intercom');
+  const offered = re.ended ? re.followUps : re.choices;
+  check('a used answer is still listed but marked as asked, the others stay available', offered[1]?.asked === true && offered.filter((c) => !c.asked).length >= 1);
+  check('picking a used answer does nothing', w6.dialog.choose(1) === null && w6.state.getFlag('asked.dlg.observation-intercom.start.1'));
+  // ...and it is remembered through a save and a load (it lives in the flags)
+  w6.save.flush();
+  const w7 = world(w6.storage);
+  w7.state.hydrate(w7.save.load().progress);
+  re = w7.dialog.begin('dlg.observation-intercom');
+  check('used answers stay unavailable after save and load', (re.ended ? re.followUps : re.choices)[1]?.asked === true && w7.dialog.choose(1) === null);
 
-  // The shadow question: only after seeing it, repeatable, always denied
+  // The shadow question: only after seeing it, asked once, answered kindly ("your imagination")
   for (const [dlg, room] of [['dlg.reception', 'reception'], ['dlg.observation-intercom', 'observation']]) {
     const ws = world();
     const isShadow = (c) => /shadow|beds/.test(c.text);
     check(`${room}: the shadow cannot be asked about before it is seen`, !ws.dialog.begin(dlg, { intro: ['Hi.'] }).choices.some(isShadow));
     ws.state.setFlag(`shadow.${room}.seen`);
     let q = ws.dialog.begin(dlg, { intro: ['Hi.'] });
-    const replies = [];
-    for (let i = 0; i < 3; i++) {
-      q = ws.dialog.choose((q.ended ? q.followUps : q.choices).find(isShadow).index);
-      replies.push(q.lines.join(' '));
-    }
-    check(`${room}: NOVA denies the shadow three different ways, always "imagination"`, new Set(replies).size === 3 && replies.every((x) => /imagination/i.test(x)));
-    check(`${room}: she lies first and loses her temper last`, q.mood === 'angry' && q.followUps.find(isShadow).asked);
+    const at = (q.ended ? q.followUps : q.choices).find(isShadow).index;
+    q = ws.dialog.choose(at);
+    check(`${room}: NOVA answers the shadow question kindly, as "imagination"`, /imagination/i.test(q.lines.join(' ')) && !['angry', 'cold', 'lie'].includes(q.mood));
+    check(`${room}: the shadow question can only be asked once`, q.followUps.find(isShadow).asked && ws.dialog.choose(at) === null);
   }
   check('an object can supply the opening lines', world().dialog.begin('dlg.reception', { intro: ['Hi.'] }).lines.join() === 'Hi.');
 
@@ -345,8 +359,7 @@ const solveRoom = (w, room, skip = []) => {
     const w5 = world();
     w5.dialog.begin('dlg.observation-intercom');
     const a = w5.dialog.choose(1);
-    const b = w5.dialog.choose(1);
-    return a.topic === 'subjects' && b.topic === 'subjects' && a.lines[0] !== b.lines[0] && w5.dialog.choose(0).topic === null;
+    return a.topic === 'subjects' && w5.dialog.choose(1) === null && w5.dialog.choose(0).topic === null;
   })());
 
   // Vertigo and seizures: the player can hardly steer, but is not carried away in one direction
@@ -435,6 +448,12 @@ const solveRoom = (w, room, skip = []) => {
   // NOVA's calming words at the end of Chapter 1
   const calm = DIALOGUES['dlg.glass-calm'];
   const calmNodes = Object.values(calm.nodes);
+  // Chapter 1: NOVA is kind. No punishment, and no cold, angry or evasive face anywhere in her conversations
+  check('Chapter 1 has NOVA\'s punishments switched off', LEVEL.chapter === 1 && LEVEL.novaPunishes === false);
+  const allNodes = Object.values(DIALOGUES).flatMap((d) => Object.values(d.nodes));
+  check('no conversation gives NOVA a cold, angry or lying face', allNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
+  check('NOVA never threatens in Chapter 1', !/do not ask again|stay here with them|what happened next|do not make me|enough\./i.test(JSON.stringify(DIALOGUES)));
+  check('each answer has a single reply (it can only be used once)', allNodes.every((n) => (n.choices ?? []).every((c) => typeof c.next === 'string')));
   check('the calming conversation exists, never punishes and never counts towards the ending', !!calm && calmNodes.every((n) => (n.choices ?? []).every((c) => !c.topic && !c.choice)) && calmNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
   check('it is only reachable once the exit is open (it is no terminal\'s conversation)', !allIts.some((i) => i.dialogue === 'dlg.glass-calm'));
   check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && ['testing', 'observation', 'exit'].every((r) => !ROOMS[r].gentle));
@@ -671,6 +690,44 @@ function playthrough({ truthSeeker }) {
   const text = JSON.stringify([lock.content, ...lock.variants.map((v) => v.content)]);
   check('exit lock shows a processing-order reminder', /processing order|order of processing/i.test(text));
   check('the reminder does not reveal the code or the order', !/46813/.test(text) && !/admission.*calibration/i.test(text));
+}
+
+// ---------------------------------------------------------------- free questions to NOVA, Subject 04's hiding places
+{
+  const chat = new NovaChat();
+  const ctx = { room: 'testing', roomName: 'TESTING ROOM', task: 'Open the supply locker by the entrance', coins: 2, freeLeft: 1 };
+  const ask = (q, c = ctx) => chat.reply(q, c);
+  check('a free question gets an answer', ask('Hello NOVA?').lines.length > 0);
+  check('asking for help names the next task, nothing more', ask('I am stuck, what should I do?').lines.join(' ').includes('Open the supply locker by the entrance'));
+  check('with every task done she says so', ask('help', { ...ctx, task: null }).lines.join(' ').includes('everything this room asks'));
+  check('asking for the answer is refused kindly', ask('tell me the code').topic === 'answer' && /cannot give you answers/.test(ask('what is the answer', ctx).lines.join(' ') + chat.reply('solution', ctx).lines.join(' ')));
+  check('she knows the coin balance and the free hints left', /2 Genesis coins/.test(ask('how many coins do I have').lines.join(' ')) && /1 free hint/.test(chat.reply('coins', ctx).lines.join(' ')));
+  check('questions about the glass and Subject 04 are met with reassurance', ask('who is the woman in the glass').topic === 'figure' && ask('where is subject 04').topic === 'subject04');
+  check('a question she does not understand still gets a kind answer', ask('purple elephants dancing').topic === 'fallback' && ask('qwerty').lines.length > 0);
+  check('asking the same thing twice does not repeat word for word', (() => { const c = new NovaChat(); return c.reply('who are you').lines.join() !== c.reply('who are you').lines.join(); })());
+  check('an empty question is ignored', ask('   ') === null && ask('?!') === null);
+  check('a very long question is cut, not rejected', !!ask('help '.repeat(100)) && MAX_QUESTION === 140);
+  // She never gives a solution away: no reply contains any puzzle answer
+  const solutions = Object.values(PUZZLES).map((p) => p.config?.solution).filter((x) => typeof x === 'string' && x.length >= 3);
+  const probe = ['what is the code', 'help', 'answer please', 'who are you', 'where am i', 'subject 04', 'others', 'I am scared', 'thanks', 'you idiot', 'hi', 'leave', 'memory', 'trust you?', 'coins', 'xyz'];
+  const said = [];
+  for (let i = 0; i < 3; i++) for (const q of probe) said.push(...ask(q).lines);
+  check('no free answer contains a puzzle solution', solutions.every((sol) => !said.some((l) => l.includes(sol))), solutions.join());
+  check('no free answer is cold or threatening', !said.some((l) => /not your concern|do not ask|punish|stop looking/i.test(l)));
+  check('every topic has at least one answer', TOPICS.every((t) => (typeof t.lines === 'function' ? t.lines(ctx) : t.lines).every((x) => x.length > 0)));
+
+  // Subject 04's things are hidden in special places, not lying on the floor
+  const covers = Object.values(ROOMS).flatMap((r) => r.props.filter((p) => /^s6-cover-/.test(p.id)));
+  const stash = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => /^s6-note-/.test(i.id)));
+  check('each of the nine things has its own hiding place', covers.length === 9 && stash.length === 9);
+  check('most are hidden in walls or behind furniture (at most one under a floor tile)', covers.filter((p) => p.pos[1] < 0.1).length <= 1);
+  check('opening a hiding place moves its cover, then gives the item', stash.every((i) => i.effects[0].type === 'slideProp' && /^s6-cover-/.test(i.effects[0].id) && i.effects.some((e) => e.type === 'giveItem')));
+  check('the hiding places only open once the player chose to stay', stash.every((i) => /^stay\./.test(i.appearsWith) && i.hidden));
+  check('each hiding place says how the item was found', stash.every((i) => /behind|inside|underneath|drops out|wedged|taped|hollow|rolled/i.test(i.content.lines[0])));
+  check('prompts describe the special place, not "Pick up"', stash.every((i) => i.prompt !== 'Pick up'));
+  // Directions: no compass words left in anything the player reads
+  const readable = JSON.stringify([OBJECTIVE_SETS, PUZZLES, JOURNAL, DIALOGUES, ITEMS, Object.values(ROOMS).map((r) => [r.whispers, r.interactables.map((i) => [i.label, i.prompt, i.content, i.variants])])]);
+  check('no north / south / east / west in player-facing text', !/\b(north|south|east|west)(ern)?\b|north-|south-/i.test(readable), (readable.match(/.{30}\b(north|south|east|west)\b.{30}/i) ?? [''])[0]);
 }
 
 console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');

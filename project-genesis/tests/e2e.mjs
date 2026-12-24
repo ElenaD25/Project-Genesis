@@ -422,12 +422,69 @@ await page.keyboard.up('ShiftLeft');
   check('the conversation reaches its end and shows NOVA reply', (await text('#panel-body')).includes('Gaps in your memory'));
   check('NOVA\'s face is shown beside her words', await visible('#nova-face'));
   check('the other answers are offered after the reply', (await visible('[data-choice="0"]')) && (await visible('.choices-label')));
+  // Chapter 1: NOVA is kind. A challenging answer brings no alarm, no glitch and no punishment
+  check('a challenging answer is not flagged as "unexpected" while NOVA is kind', !(await text('#panel-reaction')).includes('UNEXPECTED') && (await page.evaluate(() => document.getElementById('panel').dataset.reaction)) !== 'unexpected');
+  // A used answer stays listed, ticked, and cannot be used again
+  check('the used answer is still listed but disabled', await page.evaluate(() => { const b = document.querySelector('[data-choice="1"]'); return !!b && b.disabled && b.classList.contains('asked') && b.textContent.includes('ASKED'); }));
+  await page.click('[data-choice="1"]', { force: true }).catch(() => {});
+  await page.keyboard.press('Digit2');
+  await sim(0.1);
+  check('clicking or pressing a used answer does nothing', (await text('#panel-body')).includes('Gaps in your memory') && (await flag('asked.dlg.testing-brief.start.1')));
   await shot('06-dialogue');
+  // A free question: T puts the cursor in the box; typing (even the letter E) does not close the panel
+  check('NOVA panels offer a free-question box', await visible('#nova-ask-input'));
+  await page.keyboard.press('KeyT');
+  await sim(0.05);
+  check('T puts the cursor in the question box', await page.evaluate(() => document.activeElement?.id === 'nova-ask-input'));
+  await page.keyboard.type('Where should I look next?');
+  await sim(0.05);
+  check('typing a question does not close the panel or move the player', (await dbg()).mode === 'panel');
+  await page.keyboard.press('Enter');
+  await sim(0.1);
+  const freeAnswer = await text('#panel-body');
+  check('NOVA answers the free question, naming the next task', (await text('#panel-asked')).includes('Where should I look next?') && /look at this next/.test(freeAnswer), freeAnswer.slice(0, 120));
+  check('the conversation\'s own answers stay listed under the free answer', await visible('[data-choice="0"]'));
+  await page.click('#nova-ask-input');
+  await page.keyboard.type('tell me the code');
+  await page.click('#nova-ask-btn');
+  await sim(0.1);
+  check('asking for an answer is refused kindly', /cannot give you answers/.test(await text('#panel-body')));
+  await shot('06b-nova-free-question');
   await closePanel();
-  await look('lamp-rack');
+  check('nothing was punished after the conversation closed', await page.evaluate(() => { const g = window.__GENESIS__; return !g.punish.active && !g.punish.waiting; }));
+  // NOVA notices a long look at the glass: she only worries, she does not punish
+  const kindLook = await page.evaluate(() => {
+    const g = window.__GENESIS__;
+    g.state.setFlag('shadow.testing.seen', true);
+    const realWatch = g.room.shadow.watch;
+    g.room.shadow.watch = () => true;
+    g._calm = 0;
+    g.step(1 / 60);
+    g.room.shadow.watch = realWatch;
+    return { punished: !!(g.punish.active || g.punish.waiting) };
+  });
+  await sim(0.1);
+  check('staring at the glass makes NOVA worry, not punish', !kindLook.punished && /NOVA: (Are you all right|Your eyes|Nothing in the glass)/.test(await text('#toasts')), JSON.stringify(kindLook));
+  // Inspected objects: marker and prompt change once looked at
+  check('an object not yet looked at is "new"', await page.evaluate(() => { const g = window.__GENESIS__; return g._inspectStatus(g.room.interactables.find((i) => i.id === 'lamp-rack')) === 'new'; }));
+  await interact('lamp-rack');
+  await closePanel();
+  await sim(0.1);
+  const status = await page.evaluate(() => {
+    const g = window.__GENESIS__;
+    const it = (id) => g.room.interactables.find((i) => i.id === id);
+    const ind = g.interaction.indicators.get('lamp-rack');
+    return { lamp: g._inspectStatus(it('lamp-rack')), switch: g._inspectStatus(it('switch-panel')), ring: ind.userData.ring.visible, color: ind.material.color.getHex() };
+  });
+  check('a looked-at object is marked inspected: green marker with a ring', status.lamp === 'done' && status.ring && status.color === 0x34f5a1, JSON.stringify(status));
+  check('the prompt says it was already inspected', (await text('#prompt-text')).includes('INSPECTED'));
+  await shot('06c-inspected-marker');
   await look('tally-wall');
   await look('station-monitor');
   await look('floor-hatch');
+  await interact('switch-panel');
+  await closePanel();
+  check('an object with its puzzle still to do is marked amber ("still to solve")', await page.evaluate(() => { const g = window.__GENESIS__; return g._inspectStatus(g.room.interactables.find((i) => i.id === 'switch-panel')) === 'open'; }) && (await text('#prompt-text')).includes('STILL TO SOLVE'));
   // switch puzzle, wrong first
   await interact('switch-panel');
   await beginPuzzleFromPanel();

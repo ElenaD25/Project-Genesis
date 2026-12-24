@@ -22,6 +22,7 @@ import { InventoryManager } from '../inventory/InventoryManager.js';
 import { JournalManager } from '../investigation/JournalManager.js';
 import { EvidenceManager } from '../investigation/EvidenceManager.js';
 import { DialogueManager } from '../narrative/DialogueManager.js';
+import { NovaChat } from '../narrative/NovaChat.js';
 import { resolveEnding } from '../narrative/EndingResolver.js';
 import { RoomProgress } from '../progression/RoomProgress.js';
 import { PuzzleManager } from '../puzzles/PuzzleManager.js';
@@ -44,6 +45,15 @@ const CAUGHT = [
   'Still looking for her? She does not exist.',
   'You keep checking the glass. I keep checking you.',
 ];
+// Chapter 1 (LEVEL.novaPunishes off): when NOVA notices the long look she only worries about the player
+const NOTICED_KIND = [
+  'Are you all right, Subject 07? You keep looking at the glass.',
+  'Your eyes are tired. Look at something close for a moment. It helps.',
+  'Nothing in the glass can hurt you. I am keeping watch.',
+];
+// What the prompt adds once the object was inspected (world/InteractionSystem.js draws the matching marker)
+const INSPECTED_TAG = { done: '   \u2713 INSPECTED', open: '   \u2713 INSPECTED \u00B7 STILL TO SOLVE' };
+const KIND_MOOD = { angry: 'calm', cold: 'calm', lie: 'calm' }; // the faces NOVA does not show while she is kind
 import { ENDINGS } from '../data/endings.js';
 import { Sfx } from '../audio/Sfx.js';
 import { UIManager } from '../ui/UIManager.js';
@@ -161,7 +171,8 @@ export class Game {
       getProfile: () => this.difficulty.profile,
     });
     this.roomProgress = new RoomProgress({ bus: this.bus, state: this.state, puzzles: PUZZLES, rooms: ROOMS });
-    this.dialog = new DialogueManager({ bus: this.bus, state: this.state, dialogues: DIALOGUES, journal: this.journal });
+    this.dialog = new DialogueManager({ bus: this.bus, state: this.state, dialogues: DIALOGUES, journal: this.journal, stern: !!LEVEL.novaPunishes });
+    this.chat = new NovaChat(); // free questions typed into a NOVA panel
     this.objectives = new ObjectiveManager({ bus: this.bus, state: this.state, set: OBJECTIVE_SETS[this.state.currentRoom] });
     this.coins = new CoinManager({ bus: this.bus, state: this.state });
     this.hints = new HintManager({ bus: this.bus, objectives: this.objectives, coins: this.coins, state: this.state, getProfile: () => this.difficulty.profile });
@@ -204,6 +215,7 @@ export class Game {
       onSettings: (s) => this.applySettings(s),
       onPanelAction: () => this.beginPanelPuzzle(),
       onChoice: (i) => this.chooseDialogue(i),
+      onAsk: (text) => this.askNova(text),
     });
     const listVoices = () => this.ui.setVoices(this.voice.voiceNames(), this.settings.voiceName);
     listVoices();
@@ -290,7 +302,7 @@ export class Game {
     this.cameraCtl.pitch = 0;
     this.cameraCtl.update(1, this.player.position);
 
-    this.interaction = new InteractionSystem({ scene: this.scene, bus: this.bus, room: this.room });
+    this.interaction = new InteractionSystem({ scene: this.scene, bus: this.bus, room: this.room, statusOf: (it) => this._inspectStatus(it) });
     this.interaction.locked = false;
     this.exit.setRoom(this.room);
     this.objectives.setSet(OBJECTIVE_SETS[this.state.currentRoom]);
@@ -448,7 +460,7 @@ export class Game {
   _bindEvents() {
     const hud = this.ui.hud;
 
-    this.bus.on('interaction:available', (info) => hud.setPrompt(info ? info.prompt : null));
+    this.bus.on('interaction:available', (info) => hud.setPrompt(info ? info.prompt + (INSPECTED_TAG[info.status] ?? '') : null));
     this.bus.on('interaction:activated', ({ interactable }) => this._onInteract(interactable));
 
     this.bus.on('state:flag', ({ key }) => {
@@ -655,7 +667,8 @@ export class Game {
     const content = resolveContent(def, (f) => this.state.getFlag(f), tokens);
     const ex = content.extras ?? {};
 
-    // 3. Consequences: world effects, flags, journal
+    // 3. Consequences: world effects, flags, journal. The object now counts as inspected (marker turns green / amber)
+    this.state.setFlag(`seen.${this.room.data.id}.${def.id}`, true);
     this._applyOnce(def.id, def.effects, interactable);
     if (ex.effects) this._applyOnce(`${def.id}#v`, ex.effects, interactable);
     const flag = ex.setsFlag ?? def.setsFlag;
@@ -666,6 +679,7 @@ export class Game {
 
     // 4. A conversation behind this object?
     this.panelPuzzle = null;
+    this._novaPanel = null;
     if (def.dialogue) {
       const view = this.dialog.begin(def.dialogue, { intro: content.lines });
       if (view) {
@@ -689,9 +703,19 @@ export class Game {
     }
 
     const nova = content.title === 'NOVA';
-    this.ui.showPanel({ ...content, action, novaLines: nova });
+    this._novaPanel = nova ? { tag: content.tag, action } : null; // kept for the free questions
+    this.ui.showPanel({ ...content, action, novaLines: nova, ask: nova });
     if (nova) this._speakPanel(content.lines);
     this.sfx.interact();
+  }
+
+  /** 'new' (never inspected), 'open' (inspected, its puzzle or item use still to do) or 'done'. */
+  _inspectStatus(it) {
+    const def = it.def;
+    if (!this.state.getFlag(`seen.${this.room.data.id}.${def.id}`)) return 'new';
+    if (def.puzzle && PUZZLES[def.puzzle] && !this.puzzles.isCompleted(PUZZLES[def.puzzle].id)) return 'open';
+    if (def.uses && !this.state.getFlag(def.uses.flag)) return 'open';
+    return 'done';
   }
 
   /** A short NOVA message: spoken, and shown as a small note. */
@@ -707,21 +731,52 @@ export class Game {
     if (!this.voice.active) this.ui.face.mime(lines.join(' ').length * 0.045);
   }
 
-  _showDialogue(view) {
-    // In the first room NOVA is still all kindness: no cold or angry face yet, however the player answers
-    const gentle = this.room.data.gentle;
-    const mood = gentle ? ({ angry: 'lie', cold: 'calm' }[view.mood] ?? view.mood) : view.mood;
+  /** NOVA can be stern only where the chapter allows it. In Chapter 1 she is kind everywhere (data/level.js). */
+  get _novaKind() {
+    return !LEVEL.novaPunishes || !!this.room?.data.gentle;
+  }
+
+  _showDialogue(view, { asked = null } = {}) {
+    // While NOVA is kind: no cold, angry or evasive face, and no "unexpected answer" alarm, however the player answers
+    const kind = this._novaKind;
+    const mood = kind ? (KIND_MOOD[view.mood] ?? view.mood) : view.mood;
+    const choices = view.ended ? view.followUps : view.choices;
     this.ui.showPanel({
       tag: view.tag,
       title: view.title,
       lines: view.lines,
-      choices: view.ended ? view.followUps : view.choices,
-      choicesLabel: view.followUps.length ? 'Try another answer' : null,
-      reaction: view.reaction,
+      choices,
+      choicesLabel: view.followUps.length ? 'Ask something else' : null,
+      reaction: kind && view.reaction === 'unexpected' ? null : view.reaction,
       mood,
       novaLines: true,
+      ask: true,
+      asked,
     });
-    this._speakPanel(view.lines, view.reaction === 'unexpected' && !gentle ? 'cold' : 'calm');
+    this._speakPanel(view.lines, view.reaction === 'unexpected' && !kind ? 'cold' : 'calm');
+  }
+
+  /**
+   * A free question typed into a NOVA panel (narrative/NovaChat.js). NOVA answers kindly; the conversation's own
+   * answers stay on offer below. Nothing asked here is recorded: no choice, no punishment, no hint used.
+   */
+  askNova(text) {
+    if (this.mode !== 'panel' || this.leaveOffer || !(this.dialog.active || this._novaPanel)) return;
+    const reply = this.chat.reply(text, {
+      room: this.room.data.id,
+      roomName: this.room.data.name,
+      task: this.objectives.active()?.title ?? null,
+      coins: this.state.coins,
+      freeLeft: this.hints.freeLeft,
+      getFlag: (f) => this.state.getFlag(f),
+    });
+    if (!reply) return;
+    this.sfx.blip();
+    const asked = text.trim().slice(0, 140);
+    const view = this.dialog.active ? this.dialog.view() : null;
+    if (view) return this._showDialogue({ ...view, lines: reply.lines, mood: reply.mood, reaction: null }, { asked });
+    this.ui.showPanel({ tag: this._novaPanel.tag, title: 'NOVA', lines: reply.lines, action: this._novaPanel.action, mood: reply.mood, novaLines: true, ask: true, asked });
+    this._speakPanel(reply.lines);
   }
 
   /** Picks answer `index` (0-based) of the open conversation. */
@@ -731,7 +786,7 @@ export class Game {
     const view = this.dialog.choose(index);
     if (view) {
       this._showDialogue(view);
-      if (view.reaction === 'unexpected' && !this.room.data.gentle) {
+      if (view.reaction === 'unexpected' && !this._novaKind) {
         this.sfx.glitch();
         this.ui.glitch();
         this.punish.strike(view.topic); // begins when the panel is closed
@@ -860,6 +915,7 @@ export class Game {
     this.stuck = 0;
     this.transition = null;
     this.dialog.reset();
+    this.chat.reset();
     this.punish.reset();
     if (this.fadeEl) this.fadeEl.style.opacity = '0';
     this.ui.hud.setLetterbox(false);
@@ -1424,6 +1480,7 @@ export class Game {
       this.player.update(dt, idle, this.cameraCtl.yaw);
       if (pressed('KeyE')) this.closePanel();
       else if (pressed('KeyF')) this.beginPanelPuzzle();
+      else if (pressed('KeyT')) this.ui.focusAsk(); // type a free question to NOVA
       else if (this.dialog.active || this.leaveOffer) {
         for (let i = 0; i < 4; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
       }
@@ -1496,7 +1553,10 @@ export class Game {
       this._glassLook(dt);
     } else if (this.mode === 'playing' && noticed && !this.room.data.gentle && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
       if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
-        this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
+        if (this._novaKind) {
+          this._nova(NOTICED_KIND[this._caught++ % NOTICED_KIND.length]); // she notices, and only worries
+          this._calm = CALM;
+        } else this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
         shadow.vanish(8);
       }
     } else shadow.watched = 0;
