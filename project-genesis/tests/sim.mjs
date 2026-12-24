@@ -292,7 +292,8 @@ for (const dt of [1 / 60, 0.05]) {
   const bus = new EventBus();
   const state = new GameState(bus);
   const om = new ObjectiveManager({ bus, state, set });
-  const hm = new HintManager({ bus, objectives: om });
+  let clock = 0;
+  const hm = new HintManager({ bus, objectives: om, now: () => (clock += 1000) }); // presses a second apart
   const shown = [];
   bus.on('hint:show', (h) => shown.push(h));
   hm.request();
@@ -357,10 +358,14 @@ for (const dt of [1 / 60, 0.05]) {
   flags.add('desk.log.read');
   check('terminal is evasive after the log is read', resolveContent(term, has).lines[0].startsWith('That file is not relevant'));
   flags.add('room.reception.inspected');
-  check('terminal points to the door when inspection is done', resolveContent(term, has).lines[0].startsWith('Inspection complete'));
+  check('terminal points to the door when inspection is done, without calling it complete', resolveContent(term, has).lines[0].startsWith('Door 01 is unlocked'));
   const panel = room.interactables.find((i) => i.id === 'door-panel');
   const txt = resolveContent(panel, () => false, { done: 2, total: 4 }).lines[0];
-  check('door panel shows live progress', txt === 'Room inspection: 2 of 4 items complete.', txt);
+  check('door panel shows live progress', txt === 'Room inspection: 2 of 4 items checked.', txt);
+  const panelSays = (fl, left = 3) => resolveContent(panel, (f) => fl.includes(f), { done: 4, total: 4, left }).lines.join(' ');
+  check('door unlocked but tasks left: the panel does not say inspection complete', !/Inspection complete/.test(panelSays(['room.reception.inspected'])) && /still open: 3/.test(panelSays(['room.reception.inspected'])));
+  check('all tasks done but the corridor exit not open yet: still not complete', !/Inspection complete/.test(panelSays(['room.reception.inspected', 'room.reception.solved'], 0)));
+  check('all tasks done and the corridor exit open: inspection complete', /Inspection complete/.test(panelSays(['room.reception.inspected', 'room.reception.solved', 'room.reception.exitOpen'], 0)));
 }
 
 console.log(failures === 0 ? '\nAll Phase 1 logic tests passed.' : `\n${failures} test(s) FAILED.`);

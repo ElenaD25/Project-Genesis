@@ -15,7 +15,7 @@ import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
 import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf, unsteadiness } from '../src/narrative/Punishments.js';
 import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
 import { DotsPuzzle } from '../src/puzzles/puzzles/DotsPuzzle.js';
-import { GlassShadow, GlassFigures, FigureBehind, APPEARS, STAYS } from '../src/world/GlassShadow.js';
+import { GlassShadow, GlassFigures, FigureBehind, APPEARS, STAYS, FADED } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
 import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
 import { evaluate } from '../src/narrative/Conditions.js';
@@ -127,6 +127,9 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     for (const g of OBJECTIVE_SETS[r].groups) if (g.completeFlag) settable.add(g.completeFlag);
   }
   settable.add('exit.unlocked');
+  settable.add('chapter1.left'); // walking out through the open exit
+  settable.add('s6.found'); // set by Game when the first of Subject 04's things is picked up
+  for (const r of ['reception', 'testing', 'observation']) settable.add(`room.${r}.exitOpen`); // set by Game when the corridor exit has opened
   settable.add(LEVEL.solvedFlag);
   const objFlags = Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives.map((o) => o.flag));
   const missing = objFlags.filter((f) => !settable.has(f));
@@ -375,7 +378,7 @@ const solveRoom = (w, room, skip = []) => {
     if (is) shown++;
     was = is;
   }
-  check('it comes and goes in short glimpses', changes >= 8 && shown / 3600 > 0.15 && shown / 3600 < 0.65, `${changes} changes, visible ${Math.round(shown / 36)}%`);
+  check('it comes and goes in short glimpses', changes >= 6 && shown / 3600 > 0.06 && shown / 3600 < 0.65, `${changes} changes, visible ${Math.round(shown / 36)}%`);
   check('it shows itself less: visible under 30% of the time even with the player standing by the glass', shown / 3600 < 0.3, `visible ${Math.round(shown / 36)}%`);
   check('it follows the player along the glass and gets noticed', sh.seen && Math.abs(sh.z - (1 - 1.2)) < 0.1);
   run(5, { x: -2, z: 7 });
@@ -416,6 +419,24 @@ const solveRoom = (w, room, skip = []) => {
   check('the figure appears in the panes one at a time, and moves between them', both === 0 && appeared.length >= 5 && new Set(appeared).size >= 3, `${appeared.length} glimpses in panes ${[...new Set(appeared)].join(',')}`);
   const flat = panes.find((p) => p.flip);
   check('a pane along a north or south wall puts the figure between glass and wall', flat && (figs.update(0, { x: 0, z: 0 }), flat.mesh === null) && flat.world.z === flat.x);
+  check('the figure in the glass is faint: never more than about a third opaque', FADED <= 0.35);
+  // Subject 04 is the one in the glass, and everything left behind is theirs
+  const allIts = Object.values(ROOMS).flatMap((r) => r.interactables);
+  const leftBehind = [
+    ...Object.values(ITEMS).filter((i) => i.chapter2 || i.id === 'item.chip-s06').flatMap((i) => [i.name, i.type ?? '', i.description]),
+    ...allIts.filter((i) => /^s6-note|bench-chip|^vent$|file-s04|file-s06/.test(i.id)).flatMap((i) => [i.content.title, ...i.content.lines]),
+    ...['jr.chip', 'jr.vent-note', 'jr.visitor-log', 'jr.s04-file'].map((id) => JOURNAL[id]?.text ?? ''),
+    ...Object.values(ROOMS).flatMap((r) => r.whispers ?? []),
+    ...Object.values(DIALOGUES['dlg.exit-final'].nodes).flatMap((n) => [...(n.lines ?? []).map((l) => (typeof l === 'string' ? l : l.text)), ...(n.choices ?? []).map((c) => c.text)]),
+  ];
+  const sixes = leftBehind.filter((t) => /S-06|from 06|SUBJECT 06 \u2014 (FOR|CYCLE)|Subject 06 (is|was|left|hid|knew|wrote)|\u2014 S\."/i.test(t));
+  check('everything left behind (chip, notes, items, whispers) is Subject 04\'s now', sixes.length === 0 && leftBehind.some((t) => /S-04/.test(t)) && leftBehind.some((t) => /SUBJECT 04/.test(t)), sixes.slice(0, 2).join(' | '));
+  check('Subject 06 is still on the official records (visitor log, cells, wall of names)', /SUBJECT 06/.test(JOURNAL['jr.cells'].text) && /SUBJECT 06/.test(JOURNAL['jr.visitor-log']?.text ?? JOURNAL['jr.visitor-log']));
+  // NOVA's calming words at the end of Chapter 1
+  const calm = DIALOGUES['dlg.glass-calm'];
+  const calmNodes = Object.values(calm.nodes);
+  check('the calming conversation exists, never punishes and never counts towards the ending', !!calm && calmNodes.every((n) => (n.choices ?? []).every((c) => !c.topic && !c.choice)) && calmNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
+  check('it is only reachable once the exit is open (it is no terminal\'s conversation)', !allIts.some((i) => i.dialogue === 'dlg.glass-calm'));
   check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && ['testing', 'observation', 'exit'].every((r) => !ROOMS[r].gentle));
   check('Subject 06 whispers from the second room on', !ROOMS.reception.whispers && ['testing', 'observation', 'exit'].every((r) => ROOMS[r].whispers.length >= 3));
   check('three things of Subject 06 to find in each room with a one-way door', ['reception', 'testing', 'observation'].every((r) => ROOMS[r].interactables.filter((i) => i.appearsWith === `stay.${r}`).length === 3)

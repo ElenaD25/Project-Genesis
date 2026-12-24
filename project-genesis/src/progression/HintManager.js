@@ -2,16 +2,18 @@ import { HINT_COST } from './CoinManager.js';
 
 /**
  * Progressive hints (DOM-free). Hints guide the player towards the answer; none of them gives it away.
- *  - The first FREE_HINTS hints of a task or puzzle are free. Any further hint is an extra hint and costs HINT_COST
- *    Genesis coins (see CoinManager). Buying takes two presses: the first one offers it (hint:offer), the second one,
- *    within OFFER_SECONDS, buys it. Hints already seen can be shown again for free.
- *  - request():          player pressed H with no puzzle open. Escalates through the active task's hints.
- *  - requestFor(target): same for a puzzle that is open (target = { id, hints }).
- *  - update(dt):         if the player makes no progress for a while, NOVA offers a gentle suggestion
- *                        (stages 1-2 only; the stronger hints are always player-requested).
- * The assistance profile (guided / standard / expert) sets how soon NOVA steps in; it comes from the
- * DifficultyManager through getProfile().
- * Events: hint:show { id, kind: 'objective'|'puzzle', objectiveId, stage, total, text, source: 'player'|'nova', paid },
+ *  - Every task and puzzle has its own list of hints, from gentle to specific (H shows the next one).
+ *  - The first FREE_PER_ROOM new hints the player asks for in a room are free. From then on, every new hint in that
+ *    room costs HINT_COST Genesis coin (see CoinManager). The count is kept per room in state.coinLog.hints, so it is
+ *    saved, survives a Retry and never carries over to another room.
+ *  - A hint that costs a coin is never bought by one press: the first press offers it (hint:offer, "press H again"),
+ *    a second press within OFFER_SECONDS buys it. Presses closer together than COOLDOWN_MS are ignored, so a
+ *    double click can never buy twice. Hints already seen are shown again for free.
+ *  - NOVA's own suggestions (when the player is stuck) are free and do not use up the free hints.
+ *  - request():          player pressed H with no puzzle open: the active task.
+ *  - requestFor(target): a puzzle that is open (target = { id, hints }).
+ * The assistance profile (guided / standard / expert) sets how soon NOVA steps in (getProfile()).
+ * Events: hint:show { id, kind: 'objective'|'puzzle', objectiveId, stage, total, text, source: 'player'|'nova', paid, freeLeft },
  *         hint:offer { id, stage, total, cost, coins }, hint:poor { id, cost, coins }, hint:none
  */
 export const ASSIST_PROFILES = {
@@ -19,22 +21,27 @@ export const ASSIST_PROFILES = {
   standard: { idleSeconds: 45 },
   expert: { idleSeconds: 90 },
 };
-export const FREE_HINTS = 3;
+export const FREE_PER_ROOM = 2;
 export const OFFER_SECONDS = 8;
+export const COOLDOWN_MS = 600;
 const AUTO_MAX_STAGE = 2;
 
 export class HintManager {
-  constructor({ bus, objectives, coins = null, profile = 'standard', getProfile = null, now = () => Date.now() }) {
+  constructor({ bus, objectives, coins = null, state = coins?.state ?? null, getRoom = () => state?.room ?? 'room', profile = 'standard', getProfile = null, now = () => Date.now() }) {
     this.bus = bus;
     this.objectives = objectives;
     this.coins = coins;
+    this.state = state;
+    this.getRoom = getRoom;
     this.now = now;
     this._profile = ASSIST_PROFILES[profile] ? profile : 'standard';
     this._getProfile = getProfile;
     this.stages = {};
     this.idle = 0;
     this.activeId = null;
-    this.offer = null; // { id, stage, until } while an extra hint waits for the second press
+    this.offer = null; // { id, stage, until } while a paid hint waits for the second press
+    this.lastPress = -Infinity;
+    this._localUsed = {};
     bus.on('objective:completed', () => {
       this.idle = 0;
     });
@@ -49,12 +56,28 @@ export class HintManager {
     if (ASSIST_PROFILES[profile]) this._profile = profile;
   }
 
-  /** What the next press of H would do for `target`: 'free', 'buy' (an extra hint), 'confirm' (offer waiting) or 'repeat'. */
+  /** New hints the player has asked for in the current room. */
+  get usedHere() {
+    const log = this.state ? (this.state.coinLog ??= { rewarded: [], hints: {} }).hints : this._localUsed;
+    return log[this.getRoom()] ?? 0;
+  }
+
+  get freeLeft() {
+    return Math.max(0, FREE_PER_ROOM - this.usedHere);
+  }
+
+  _countUse() {
+    const log = this.state ? (this.state.coinLog ??= { rewarded: [], hints: {} }).hints : this._localUsed;
+    const room = this.getRoom();
+    log[room] = (log[room] ?? 0) + 1;
+  }
+
+  /** What the next press of H does for `target`: 'free', 'buy' (costs a coin), 'confirm' (offer waiting), 'repeat' or 'none'. */
   nextFor(target) {
     if (!target?.hints?.length) return 'none';
     const next = (this.stages[target.id] ?? 0) + 1;
     if (next > target.hints.length) return 'repeat';
-    if (next <= FREE_HINTS) return 'free';
+    if (this.freeLeft > 0 || !this.coins) return 'free';
     return this._offerFor(target.id, next) ? 'confirm' : 'buy';
   }
 
@@ -103,38 +126,46 @@ export class HintManager {
     return this._show(target, 1, 'nova', 'puzzle');
   }
 
-  /** Forget escalation (after a retry or a new game). */
+  /** Forget escalation (after a new game). */
   reset() {
     this.stages = {};
     this.idle = 0;
     this.activeId = null;
     this.offer = null;
+    this.lastPress = -Infinity;
+    this._localUsed = {};
   }
 
   _offerFor(id, stage) {
-    return this.offer && this.offer.id === id && this.offer.stage === stage && this.now() <= this.offer.until;
+    return !!this.offer && this.offer.id === id && this.offer.stage === stage && this.now() <= this.offer.until;
   }
 
   _step(a, kind) {
-    const current = this.stages[a.id] ?? 0;
-    const next = current + 1;
-    if (next > a.hints.length) return this._show(a, a.hints.length, 'player', kind); // all seen: the last one again
-    if (next <= FREE_HINTS || !this.coins) return this._show(a, next, 'player', kind);
-    const coins = this.coins.coins;
+    const t = this.now();
+    if (t - this.lastPress < COOLDOWN_MS) return null; // a double click or a repeated key: one press only
+    this.lastPress = t;
+    const next = (this.stages[a.id] ?? 0) + 1;
+    if (next > a.hints.length) return this._show(a, a.hints.length, 'player', kind); // all seen: the last one again, free
+    if (this.freeLeft > 0 || !this.coins) {
+      this._countUse();
+      return this._show(a, next, 'player', kind);
+    }
     if (!this._offerFor(a.id, next)) {
+      this.offer = null;
       if (!this.coins.canAfford(HINT_COST)) {
-        this.bus.emit('hint:poor', { id: a.id, cost: HINT_COST, coins });
+        this.bus.emit('hint:poor', { id: a.id, cost: HINT_COST, coins: this.coins.coins });
         return null;
       }
-      this.offer = { id: a.id, stage: next, until: this.now() + OFFER_SECONDS * 1000 };
-      this.bus.emit('hint:offer', { id: a.id, stage: next, total: a.hints.length, cost: HINT_COST, coins });
+      this.offer = { id: a.id, stage: next, until: t + OFFER_SECONDS * 1000 };
+      this.bus.emit('hint:offer', { id: a.id, stage: next, total: a.hints.length, cost: HINT_COST, coins: this.coins.coins });
       return null;
     }
-    this.offer = null;
+    this.offer = null; // taken before paying: the same offer can never be paid twice
     if (!this.coins.spend(HINT_COST, 'hint')) {
       this.bus.emit('hint:poor', { id: a.id, cost: HINT_COST, coins: this.coins.coins });
       return null;
     }
+    this._countUse();
     return this._show(a, next, 'player', kind, true);
   }
 
@@ -148,7 +179,8 @@ export class HintManager {
       total: a.hints.length,
       text: a.hints[stage - 1],
       source,
-      paid: paid || stage > FREE_HINTS,
+      paid,
+      freeLeft: this.freeLeft,
     };
     this.bus.emit('hint:show', payload);
     return payload;

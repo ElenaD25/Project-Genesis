@@ -20,7 +20,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.terminal',
         group: 'inspection',
-        title: 'Access the reception terminal',
+        title: "Use the glowing terminal, north-east corner",
         flag: 'terminal.read',
         required: true,
         hints: [
@@ -32,7 +32,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pod',
         group: 'inspection',
-        title: 'Inspect Admission Pod 07',
+        title: "Inspect Admission Pod 07, south-west corner",
         flag: 'pod.inspected',
         required: true,
         hints: [
@@ -44,7 +44,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.log',
         group: 'inspection',
-        title: 'Search the reception desk',
+        title: "Search the drawer of the reception desk",
         flag: 'desk.log.read',
         required: true,
         hints: [
@@ -56,7 +56,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.chip',
         group: 'inspection',
-        title: 'Find the item the note mentions',
+        title: "Find the chip the desk note mentions",
         flag: 'chip.found',
         required: true,
         revealedBy: 'desk.log.read',
@@ -66,11 +66,11 @@ export const OBJECTIVE_SETS = {
           'Stand at the front edge of the bench and look at the floor beneath it, then press E.',
         ],
       },
-      { id: 'obj.glass', group: 'inspection', title: 'Examine the glass partition (optional)', flag: 'glass.examined', required: false },
+      { id: 'obj.glass', group: 'inspection', title: "Examine the glass partition (optional)", flag: 'glass.examined', required: false },
       {
         id: 'obj.proceed',
         group: 'inspection',
-        title: 'Go through the open door',
+        title: "Go through Door 01 in the north wall",
         flag: 'corridor.reception.entered',
         required: false,
         followUp: true,
@@ -84,7 +84,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.pod',
         group: 'authorization',
-        title: 'Calibrate the pod cycle counter',
+        title: "Calibrate the counter on Admission Pod 07",
         flag: 'puzzle.pz.pod-sequence.done',
         required: true,
         revealedBy: 'pod.inspected',
@@ -97,7 +97,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.clock',
         group: 'authorization',
-        title: "Record your arrival time at the entry panel",
+        title: "Enter your arrival time at the entry panel",
         flag: 'puzzle.pz.arrival-clock.done',
         required: true,
         hints: [
@@ -106,11 +106,11 @@ export const OBJECTIVE_SETS = {
           "Read where the hands of the east-wall clock stopped, then enter that time at the panel right of the entrance."
         ],
       },
-      { id: 'obj.s6.reception', group: 'authorization', title: 'Find what Subject 06 left behind (optional)', flag: 's6.reception.all', required: false, revealedBy: 'stay.reception' },
+      { id: 'obj.s6.reception', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.reception.all', required: false, revealedBy: 'stay.reception' },
       {
         id: 'obj.leave',
         group: 'authorization',
-        title: 'Leave through the exit at the end of the corridor',
+        title: "Walk through the exit at the corridor\u2019s end",
         flag: 'room.reception.exited',
         required: false,
         followUp: true,
@@ -132,7 +132,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.t.brief',
         group: 'inspection',
-        title: 'Read the Testing Room briefing',
+        title: "Read the briefing on the south-wall terminal",
         flag: 'dlg.testing-brief.done',
         required: true,
         hints: [
@@ -144,7 +144,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.t.lamps',
         group: 'inspection',
-        title: 'Study the lamp rack',
+        title: "Study the lamp column on the west wall",
         flag: 'lamps.seen',
         required: true,
         hints: [
@@ -156,7 +156,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.t.switch',
         group: 'inspection',
-        title: 'Inspect the calibration panel',
+        title: "Inspect the calibration panel, west wall",
         flag: 'switch.inspected',
         required: true,
         hints: [
@@ -168,7 +168,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.t.maint',
         group: 'inspection',
-        title: 'Inspect the maintenance panel',
+        title: "Inspect the maintenance panel, east wall",
         flag: 'maint.inspected',
         required: true,
         hints: [
@@ -177,12 +177,12 @@ export const OBJECTIVE_SETS = {
           'Stand at the magenta panel in the east wall, north of the middle, and press E.',
         ],
       },
-      { id: 'obj.t.hatch', group: 'inspection', title: 'Look for a hidden compartment (optional)', flag: 'hatch.found', required: false, revealedBy: 'switch.inspected' },
-      { id: 'obj.t.tally', group: 'inspection', title: 'Examine the scratched wall (optional)', flag: 'tally.seen', required: false, revealedBy: 'lamps.seen' },
+      { id: 'obj.t.hatch', group: 'inspection', title: "Find the hidden hatch in the floor (optional)", flag: 'hatch.found', required: false, revealedBy: 'switch.inspected' },
+      { id: 'obj.t.tally', group: 'inspection', title: "Examine the scratched south wall (optional)", flag: 'tally.seen', required: false, revealedBy: 'lamps.seen' },
       {
         id: 'obj.proceed.t',
         group: 'inspection',
-        title: 'Go through the open door',
+        title: "Go through Door 02 in the north wall",
         flag: 'corridor.testing.entered',
         required: false,
         followUp: true,
@@ -192,7 +192,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.switch',
         group: 'authorization',
-        title: 'Calibrate the switch panel',
+        title: "Set the switches on the calibration panel",
         flag: 'puzzle.pz.switch-grid.done',
         required: true,
         revealedBy: ['switch.inspected', 'lamps.seen'],
@@ -205,7 +205,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.dials',
         group: 'authorization',
-        title: 'Open the maintenance panel',
+        title: "Unlock the dials of the maintenance panel",
         flag: 'puzzle.pz.maintenance-dials.done',
         required: true,
         revealedBy: ['maint.inspected', 'desk.log.read'],
@@ -218,7 +218,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.days',
         group: 'authorization',
-        title: "Open the supply locker",
+        title: "Open the DAYS lock on the supply locker",
         flag: 'puzzle.pz.days-lock.done',
         required: true,
         hints: [
@@ -230,7 +230,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.pattern',
         group: 'authorization',
-        title: "Load the pattern on the test table",
+        title: "Light the pattern on the central test table",
         flag: 'puzzle.pz.station-pattern.done',
         required: true,
         hints: [
@@ -242,7 +242,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.memory',
         group: 'authorization',
-        title: "Pass the memory station",
+        title: "Repeat the pattern at the round memory station",
         flag: 'puzzle.pz.memory-station.done',
         required: true,
         hints: [
@@ -254,7 +254,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.series',
         group: 'authorization',
-        title: "Answer the aptitude screen",
+        title: "Answer the purple aptitude screen",
         flag: 'puzzle.pz.number-series.done',
         required: true,
         hints: [
@@ -263,11 +263,11 @@ export const OBJECTIVE_SETS = {
           "Look at the differences between neighbouring numbers on the purple screen, then continue their pattern."
         ],
       },
-      { id: 'obj.s6.testing', group: 'authorization', title: 'Find what Subject 06 left behind (optional)', flag: 's6.testing.all', required: false, revealedBy: 'stay.testing' },
+      { id: 'obj.s6.testing', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.testing.all', required: false, revealedBy: 'stay.testing' },
       {
         id: 'obj.leave.t',
         group: 'authorization',
-        title: 'Leave through the exit at the end of the corridor',
+        title: "Walk through the exit at the corridor\u2019s end",
         flag: 'room.testing.exited',
         required: false,
         followUp: true,
@@ -285,7 +285,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.o.cells',
         group: 'inspection',
-        title: 'Look through the observation glass',
+        title: "Look into the cells behind the east glass",
         flag: 'cells.seen',
         required: true,
         hints: [
@@ -297,7 +297,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.o.records',
         group: 'inspection',
-        title: 'Check the records console',
+        title: "Check the records console, west side",
         flag: 'records.read',
         required: true,
         hints: [
@@ -309,7 +309,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.o.rec',
         group: 'inspection',
-        title: 'Find and play the processing recording',
+        title: "Play the tape on the lectern by the north wall",
         flag: 'rec.processing.heard',
         required: true,
         hints: [
@@ -318,13 +318,13 @@ export const OBJECTIVE_SETS = {
           'Press E at the lectern near the north wall, left of the centre.',
         ],
       },
-      { id: 'obj.o.intercom', group: 'inspection', title: 'Speak to NOVA on the intercom (optional)', flag: 'dlg.observation-intercom.done', required: false },
-      { id: 'obj.o.s04', group: 'inspection', title: 'Read a subject file (optional)', flag: 's04.read', required: false, revealedBy: 'cells.seen' },
-      { id: 'obj.o.archive', group: 'inspection', title: 'Open the locked archive (optional)', flag: 'archive.opened', required: false, revealedBy: 'puzzle.pz.maintenance-dials.done' },
+      { id: 'obj.o.intercom', group: 'inspection', title: "Talk to NOVA at the intercom (optional)", flag: 'dlg.observation-intercom.done', required: false },
+      { id: 'obj.o.s04', group: 'inspection', title: "Read a file in the west cabinets (optional)", flag: 's04.read', required: false, revealedBy: 'cells.seen' },
+      { id: 'obj.o.archive', group: 'inspection', title: "Open the locked archive cabinet (optional)", flag: 'archive.opened', required: false, revealedBy: 'puzzle.pz.maintenance-dials.done' },
       {
         id: 'obj.proceed.o',
         group: 'inspection',
-        title: 'Go through the open door',
+        title: "Go through Door 03 in the north wall",
         flag: 'corridor.observation.entered',
         required: false,
         followUp: true,
@@ -334,7 +334,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.timeline',
         group: 'authorization',
-        title: 'Verify the subject records',
+        title: "Sort the arrivals at the records console",
         flag: 'puzzle.pz.timeline-order.done',
         required: true,
         revealedBy: ['records.read', 'desk.log.read'],
@@ -347,7 +347,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.dots',
         group: 'authorization',
-        title: "Close the circuit on the table",
+        title: "Close the circuit on the central dot table",
         flag: 'puzzle.pz.dots.done',
         required: true,
         hints: [
@@ -359,7 +359,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.cameras',
         group: 'authorization',
-        title: "Set the camera feeds",
+        title: "Set the feeds on the west camera panel",
         flag: 'puzzle.pz.camera-feeds.done',
         required: true,
         hints: [
@@ -371,7 +371,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.vent',
         group: 'authorization',
-        title: "Find what Subject 06 hid in this room",
+        title: "Find Subject 04\u2019s note behind a low vent",
         flag: 'vent.found',
         required: true,
         hints: [
@@ -383,11 +383,11 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.vitals',
         group: 'authorization',
-        title: "Unlock the vitals monitor",
+        title: "Unlock the vitals monitor by the cells",
         flag: 'puzzle.pz.vitals-dials.done',
         required: true,
         hints: [
-          "The monitor by the cells is locked with symbols. Subject 06 knew them.",
+          "The monitor by the cells is locked with symbols. Subject 04 knew them.",
           "The note from the vent names three symbols.",
           "Set the three symbols from the vent note at the monitor at the south end of the glass."
         ],
@@ -395,7 +395,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.signal',
         group: 'authorization',
-        title: "Clear the signal console",
+        title: "Repeat the signal at the north-wall console",
         flag: 'puzzle.pz.heartbeat.done',
         required: true,
         hints: [
@@ -407,7 +407,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.audit',
         group: 'authorization',
-        title: "Complete the occupancy audit",
+        title: "Answer the audit on the north-wall panel",
         flag: 'puzzle.pz.missing-subject.done',
         required: true,
         hints: [
@@ -419,7 +419,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.pz.cells',
         group: 'authorization',
-        title: "Confirm the cell occupants",
+        title: "Enter the cell numbers at the cell control",
         flag: 'puzzle.pz.cell-release.done',
         required: true,
         hints: [
@@ -428,11 +428,11 @@ export const OBJECTIVE_SETS = {
           "Enter the nameplate numbers, north to south, at the control on the south wall, right of the bench."
         ],
       },
-      { id: 'obj.s6.observation', group: 'authorization', title: 'Find what Subject 06 left behind (optional)', flag: 's6.observation.all', required: false, revealedBy: 'stay.observation' },
+      { id: 'obj.s6.observation', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.observation.all', required: false, revealedBy: 'stay.observation' },
       {
         id: 'obj.leave.o',
         group: 'authorization',
-        title: 'Leave through the exit at the end of the corridor',
+        title: "Walk through the exit at the corridor\u2019s end",
         flag: 'room.observation.exited',
         required: false,
         followUp: true,
@@ -450,7 +450,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.x.power',
         group: 'authorization',
-        title: 'Power the exit lock with the access chip',
+        title: "Insert the access chip into the central lock",
         flag: 'exit.powered',
         required: true,
         hints: [
@@ -462,7 +462,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.x.code',
         group: 'authorization',
-        title: 'Enter the authorization code',
+        title: "Enter the five-digit code at the central lock",
         flag: 'exit.unlocked',
         required: true,
         hints: [
@@ -474,7 +474,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.x.grid',
         group: 'authorization',
-        title: "Route power across the floor grid",
+        title: "Route power across the floor grid by the lock",
         flag: 'puzzle.pz.power-grid.done',
         required: true,
         hints: [
@@ -486,7 +486,7 @@ export const OBJECTIVE_SETS = {
       {
         id: 'obj.x.question',
         group: 'authorization',
-        title: "Answer the last question",
+        title: "Answer the question on the pedestal",
         flag: 'puzzle.pz.last-question.done',
         required: true,
         hints: [
@@ -495,8 +495,21 @@ export const OBJECTIVE_SETS = {
           "Count the names on the wall of names, then answer at the pedestal in the north-west."
         ],
       },
-      { id: 'obj.x.terminal', group: 'authorization', title: 'Speak to NOVA (optional)', flag: 'dlg.exit-final.done', required: false },
-      { id: 'obj.x.names', group: 'authorization', title: 'Read the wall of names (optional)', flag: 'names.seen', required: false },
+      { id: 'obj.x.terminal', group: 'authorization', title: "Talk to NOVA at the chamber terminal (optional)", flag: 'dlg.exit-final.done', required: false },
+      { id: 'obj.x.names', group: 'authorization', title: "Read the wall of names (optional)", flag: 'names.seen', required: false },
+      {
+        id: 'obj.x.leave',
+        group: 'authorization',
+        title: 'Walk out through the open exit door',
+        flag: 'chapter1.left',
+        required: true,
+        revealedBy: 'exit.unlocked',
+        hints: [
+          'The lock accepted the code. The way out is open.',
+          'The exit door is at the end of the corridor, beyond the north door.',
+          'Go through the north door and walk to the end of the corridor.',
+        ],
+      },
     ],
   },
 };

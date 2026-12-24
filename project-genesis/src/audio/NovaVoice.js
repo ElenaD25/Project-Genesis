@@ -4,7 +4,7 @@
  *
  *  say(text)            a short announcement; waits its turn, and is dropped if it has become stale
  *  converse(lines, ..)  a panel conversation; goes ahead of waiting announcements, cuts off a running one
- *  whisper(text)       Subject 06; only when NOVA is silent, and cut off the moment she speaks
+ *  whisper(text)       Subject 04; only when NOVA is silent, and cut off the moment she speaks
  *  stop() / stopConversation() / stopWhisper()
  */
 const NOTICE_TTL = 20000; // ms an announcement may wait before it is no longer worth saying
@@ -14,7 +14,7 @@ const TONES = {
   // Quick, level and exact: a mind that finished the sentence long before you did
   calm: { rate: 1.2, pitch: 0.95 },
   cold: { rate: 1.08, pitch: 0.75 },
-  // Subject 06, from the glass: slow, low and quiet, in another voice
+  // Subject 04, from the glass: slow, low and quiet, in another voice
   whisper: { rate: 0.82, pitch: 0.55 },
 };
 
@@ -93,7 +93,7 @@ export class NovaVoice {
 
   say(text) {
     if (!this.active) return;
-    this.stopWhisper(); // NOVA and Subject 06 are never heard at the same time
+    this.stopWhisper(); // NOVA and Subject 04 are never heard at the same time
     const waiting = this.queue.filter((q) => q.channel === 'notice');
     if (waiting.length >= MAX_NOTICES) this.queue.splice(this.queue.indexOf(waiting[0]), 1);
     this.queue.push({ channel: 'notice', text, tone: 'calm', expires: Date.now() + NOTICE_TTL });
@@ -113,7 +113,7 @@ export class NovaVoice {
   }
 
   /**
-   * Subject 06 whispering: another voice, quiet and slow. Never interrupts NOVA: if she is speaking, or something is
+   * Subject 04 whispering: another voice, quiet and slow. Never interrupts NOVA: if she is speaking, or something is
    * waiting to be said, the whisper is only shown, not heard.
    */
   whisper(text) {
@@ -123,7 +123,7 @@ export class NovaVoice {
     return true;
   }
 
-  /** Silence Subject 06: a whisper being spoken is cut, one waiting is dropped. */
+  /** Silence Subject 04: a whisper being spoken is cut, one waiting is dropped. */
   stopWhisper() {
     const had = this.current?.channel === 'whisper' || this.queue.some((q) => q.channel === 'whisper');
     this.queue = this.queue.filter((q) => q.channel !== 'whisper');

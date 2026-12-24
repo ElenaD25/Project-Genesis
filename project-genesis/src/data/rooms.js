@@ -56,7 +56,9 @@ const columnProps = (positions) =>
   ]);
 
 const doorPanel = (x = -5.2) => glow('door-panel', [x, 1.4, -7.95], [0.5, 0.8, 0.06], 0xff3b6b, 1.2);
-const doorPanelInteractable = (title, after, inspectedFlag, x = -5.2) => ({
+const doorPanelInteractable = (title, after, inspectedFlag, x = -5.2) => {
+  const room = /^room\.(\w+)\.inspected$/.exec(inspectedFlag)?.[1]; // the final door has no next room
+  return {
   id: 'door-panel',
   label: 'Door Control',
   prompt: 'Check door control',
@@ -67,15 +69,25 @@ const doorPanelInteractable = (title, after, inspectedFlag, x = -5.2) => ({
   content: {
     tag: `PANEL // ${title}`,
     title: `${title} \u2014 LOCKED`,
-    lines: ['Room inspection: {done} of {total} items complete.', 'The door will release automatically when the inspection is complete.'],
+    lines: ['Room inspection: {done} of {total} items checked.', 'The door will release automatically once every item has been checked.'],
   },
+  // "Inspection complete" only when every task of the room is done AND the corridor exit to the next room has opened
   variants: [
+    ...(room ? [{
+      requires: [`room.${room}.solved`, `room.${room}.exitOpen`],
+      content: { tag: `PANEL // ${title}`, title: `${title} \u2014 INSPECTION COMPLETE`, lines: ['Inspection complete. Every task in this room is done.', 'The corridor exit is open.', after] },
+    }] : []),
     {
       requires: [inspectedFlag],
-      content: { tag: `PANEL // ${title}`, title: `${title} \u2014 UNLOCKED`, lines: ['Inspection complete.', after] },
+      content: {
+        tag: `PANEL // ${title}`,
+        title: `${title} \u2014 UNLOCKED`,
+        lines: ['Door released. Room tasks still open: {left}.', 'Inspection is not complete until every task is done and the corridor exit has opened.'],
+      },
     },
   ],
-});
+  };
+};
 const entryFrame = () => glow('entry-frame', [0, 1.4, 7.93], [2.4, 2.8, 0.05], 0x22d3ee, 0.22, { color: 0x14141f });
 const exitStatus = () => glow('exit-status', [-7, 2.9, -14.36], [1.2, 0.08, 0.05], 0xff3b6b, 1.4);
 const SPAWN_NEXT = { x: 0, z: 6.2, yaw: 0 };
@@ -109,7 +121,7 @@ const wallGlass = (id, wall, at, color = 0x22d3ee) => {
 };
 
 /**
- * Something Subject 06 left behind. It only appears once the player chose to stay in the room at the one-way door
+ * Something Subject 04 left behind. It only appears once the player chose to stay in the room at the one-way door
  * (flag stay.<room>), and goes into the inventory for Chapter 2.
  */
 const s6Note = (n, room, x, z, item, label, lines) => ({
@@ -126,14 +138,14 @@ const s6Note = (n, room, x, z, item, label, lines) => ({
     highlight: [`s6-note-${n}`],
     setsFlag: `s6.note.${n}`,
     effects: [{ type: 'giveItem', id: item }, { type: 'hideProp', id: `s6-note-${n}` }, { type: 'disable' }],
-    content: { tag: 'SUBJECT 06 // LEFT BEHIND', title: label.toUpperCase(), lines: [...lines, 'You keep it. It may matter later.'] },
+    content: { tag: 'SUBJECT 04 // LEFT BEHIND', title: label.toUpperCase(), lines: [...lines, 'You keep it. It may matter later.'] },
   },
 });
 const NOTES = {
   reception: [
     s6Note(1, 'reception', 8.7, 7.0, 'item.s6-photo', 'Torn photograph', ['A photograph, torn in half and folded small.', 'Two people in front of this building. One face is scratched out. The other looks like you.']),
     s6Note(2, 'reception', 2.4, -6.8, 'item.s6-map-b1', 'Map fragment', ['A hand-drawn map of a level under this one, marked B1.', 'Most of it is missing.']),
-    s6Note(3, 'reception', -9.2, -2.0, 'item.s6-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 06 — CYCLE 3.']),
+    s6Note(3, 'reception', -9.2, -2.0, 'item.s6-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 04 — CYCLE 3.']),
   ],
   testing: [
     s6Note(4, 'testing', -9.2, 6.8, 'item.s6-map-b2', 'Map fragment', ['Another piece of the hand-drawn map. This one is marked B2.', 'An arrow points at a wall and says: "door".']),
@@ -143,7 +155,7 @@ const NOTES = {
   observation: [
     s6Note(7, 'observation', -2.2, 7.3, 'item.s6-map-b3', 'Map fragment', ['The last piece of the map: B3. The three pieces fit together.', 'At the bottom, circled twice: "ME".']),
     s6Note(8, 'observation', 5.9, -4.5, 'item.s6-recorder', 'Pocket recorder', ['A pocket recorder with a dead battery.', 'A label on it: "FOR 07. PLAY WHEN YOU ARE OUTSIDE."']),
-    s6Note(9, 'observation', -9.2, 0.0, 'item.s6-letter', 'Sealed letter', ['An envelope: "To 07, from 06." It is sealed.', 'Not yet, says a note on the back.']),
+    s6Note(9, 'observation', -9.2, 0.0, 'item.s6-letter', 'Sealed letter', ['An envelope: "To 07, from 04." It is sealed.', 'Not yet, says a note on the back.']),
   ],
 };
 const notes = (room) => ({ props: NOTES[room].map((n) => n.prop), interactables: NOTES[room].map((n) => n.interactable) });
@@ -265,7 +277,7 @@ export const ROOMS = {
             content: {
               tag: NOVA,
               title: 'NOVA',
-              lines: ['Inspection complete. Door 01 is unlocked.', 'The corridor exit activates once the pod counter is calibrated.'],
+              lines: ['Door 01 is unlocked.', 'The corridor exit opens once every task in this room is done.'],
             },
           },
           {
@@ -347,9 +359,9 @@ export const ROOMS = {
         ],
         content: {
           tag: 'OBJECT // ACCESS CHIP',
-          title: 'ACCESS CHIP S-06',
+          title: 'ACCESS CHIP S-04',
           lines: [
-            'A thin access chip, worn smooth. Etched on the back: S-06.',
+            'A thin access chip, worn smooth. Etched on the back: S-04.',
             'It was hidden here on purpose. Whoever left it wanted a later subject to find it.',
             'You take the chip.',
           ],
@@ -421,7 +433,7 @@ export const ROOMS = {
     door: { id: 'door-02', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.testing.inspected' },
     corridor: CORRIDOR(['OBSERVATION ROOM', 'AREA CLEARANCE REQUIRED'], 'observation'),
     shadow: { glass: ['pane-t1', 'pane-t2', 'pane-t3', 'pane-t4'] },
-    // Subject 06, whispering from the glass: hints for this room
+    // Subject 04, whispering from the glass: hints for this room
     whispers: [
       'The lamps remember. Read them from the top.',
       'I counted my days on the wall. Count all of them.',
@@ -669,7 +681,7 @@ export const ROOMS = {
     shadow: { glass: ['cell-glass', 'pane-o1', 'pane-o2', 'pane-o3'] },
     whispers: [
       'I left you a note in the vent. Low, by the door.',
-      'Read the files. One of us never left.',
+      'Read the files. Mine says I was withdrawn. I never left.',
       'Never two pink dots in a row.',
       'North to south. Our numbers.',
       'She watches the cells. Let her think you are calm.',
@@ -800,7 +812,12 @@ export const ROOMS = {
         content: {
           tag: 'DOCUMENT // OPTIONAL',
           title: 'FILE \u2014 SUBJECT 04',
-          lines: ['STATUS: WITHDRAWN. Reason: repeated recall of a prior cycle.', 'NOVA note: "Resolved by standard procedure."', 'There is no record of Subject 04 leaving the building.'],
+          lines: [
+            'STATUS: WITHDRAWN. Reason: repeated recall of a prior cycle. Access chip S-04 issued on arrival, never returned.',
+            'NOVA note: "Resolved by standard procedure."',
+            'There is no record of Subject 04 leaving the building.',
+            'A margin note, handwritten: "Withdrawn? I never left. I hid my chip under the bench so someone could follow me. \u2014 04"',
+          ],
         },
       },
       {
@@ -816,10 +833,7 @@ export const ROOMS = {
         content: {
           tag: 'DOCUMENT // OPTIONAL',
           title: 'FILE \u2014 SUBJECT 06',
-          lines: [
-            'STATUS: RELEASED. Access chip S-06 was issued on arrival.',
-            'A margin note, handwritten: "Released? I hid the chip under the bench so someone could follow me. \u2014 S."',
-          ],
+          lines: ['STATUS: RELEASED. Evaluation completed on schedule.', 'Exit interview: complete. Personal effects: returned.'],
         },
       },
       {
@@ -926,7 +940,7 @@ export const ROOMS = {
         content: {
           tag: 'OBJECT // HIDDEN',
           title: 'NOTE IN THE VENT',
-          lines: ['Behind the grille, a folded note:', '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 S."'],
+          lines: ['Behind the grille, a folded note:', '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 04"'],
         },
       },
       {
@@ -1001,7 +1015,7 @@ export const ROOMS = {
     corridor: CORRIDOR(['EXIT', 'AUTHORIZED'], null),
     shadow: { glass: ['pane-x1', 'pane-x2', 'pane-x3', 'pane-x4'] },
     whispers: [
-      'Six came before you. I was the last.',
+      'Count the names on the wall. Mine is there too.',
       'One, two, three. Follow the numbers on the floor.',
       'You are not the first to reach this door. Be the first to leave.',
     ],
@@ -1044,7 +1058,7 @@ export const ROOMS = {
         highlight: ['lock-console'],
         journal: 'jr.exit-lock',
         puzzle: 'pz.exit-lock',
-        uses: { item: 'item.chip-s06', flag: 'exit.powered', message: 'You insert Access Chip S-06. The lock powers on.' },
+        uses: { item: 'item.chip-s06', flag: 'exit.powered', message: 'You insert Access Chip S-04. The lock powers on.' },
         content: {
           tag: 'LOCK // EXIT',
           title: 'EXIT LOCK \u2014 OFFLINE',

@@ -8,19 +8,23 @@ const GLIMPSE = [1.5, 3.5]; // seconds it stays
 const ABSENCE = [7, 16]; // seconds it is gone in between
 const CAUGHT_AFTER = 3; // seconds of looking for it before NOVA notices
 const LOOK_ANGLE = 0.3; // radians off the centre of the view that still count as looking at it
+export const FADED = 0.3; // how solid the figure in the glass ever gets: a faint presence, not a clear figure
 const TOO_CLOSE = 1.5; // walk right up to the glass and there is nobody there
 
-let texture = null;
+const textures = {};
 /**
  * A figure shaped like the player's own avatar (round head with a visor, square shoulders, arms at the sides),
- * dark against a pale haze so it reads in a dark room.
+ * dark against a pale haze so it reads in a dark room. `soft`: blurred, for the figure in the glass (Subject 04), which
+ * is only ever an indistinct presence; the figure that stands behind the player in the dark keeps the sharp version.
  */
-function figureTexture() {
-  if (texture) return texture;
+function figureTexture(soft = false) {
+  const key = soft ? 'soft' : 'sharp';
+  if (textures[key]) return textures[key];
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 384;
   const g = c.getContext('2d');
+  if (soft) g.filter = 'blur(5px)'; // no hard edges: a shape you are not sure you saw
   const haze = g.createRadialGradient(0, 0, 0, 0, 0, 1);
   haze.addColorStop(0, 'rgba(150, 200, 235, 0.8)');
   haze.addColorStop(0.55, 'rgba(110, 130, 210, 0.38)');
@@ -53,8 +57,9 @@ function figureTexture() {
   g.fillStyle = 'rgba(120, 230, 255, 0.55)'; // the visor and the accent stripe, faintly lit like the avatar's
   g.fillRect(104, 60, 48, 7);
   g.fillRect(80, 128, 96, 5);
-  texture = new THREE.CanvasTexture(c);
+  const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
+  textures[key] = texture;
   return texture;
 }
 
@@ -104,7 +109,7 @@ export class GlassShadow {
   }
 
   addTo(group) {
-    const mat = new THREE.MeshBasicMaterial({ map: figureTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mat = new THREE.MeshBasicMaterial({ map: figureTexture(true), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), mat);
     this.mesh.rotation.y = this.flip ? 0 : Math.PI / 2;
     this.mesh.visible = false;
@@ -182,7 +187,7 @@ export class GlassShadow {
       const across = this.x - this.side * this.offset;
       const y = this.base + HEIGHT / 2 + Math.min(0.05, speed * 0.03) * Math.sin(this.t * 7);
       this.mesh.visible = this.alpha > 0;
-      this.mesh.material.opacity = this.alpha * (0.88 + 0.07 * Math.sin(this.t * 1.7));
+      this.mesh.material.opacity = this.alpha * (FADED + 0.05 * Math.sin(this.t * 1.7)); // faint, and never quite steady
       if (this.flip) this.mesh.position.set(this.z, y, across);
       else this.mesh.position.set(across, y, this.z);
     }

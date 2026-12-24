@@ -69,6 +69,13 @@ export function sanitizeProgress(raw, known = {}) {
   }
   out.lives = isInt(raw.lives, 0, MAX_LIVES) ? raw.lives : MAX_LIVES;
   out.coins = isInt(raw.coins, 0, 999) ? raw.coins : START_COINS; // saves from before the coins: the starting purse
+  out.coinLog = { rewarded: [], hints: {} };
+  if (isObj(raw.coinLog)) {
+    out.coinLog.rewarded = strArr(raw.coinLog.rewarded, known.rooms);
+    if (isObj(raw.coinLog.hints)) {
+      for (const [room, n] of Object.entries(raw.coinLog.hints)) if ((!known.rooms || known.rooms.has(room)) && isInt(n, 0, 999)) out.coinLog.hints[room] = n;
+    }
+  }
   out.inventory = strArr(raw.inventory, known.items);
   out.usedItems = strArr(raw.usedItems, known.items).filter((i) => out.inventory.includes(i));
   out.journal = strArr(raw.journal, known.journal);

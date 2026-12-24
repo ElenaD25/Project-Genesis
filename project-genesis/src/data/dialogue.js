@@ -179,7 +179,7 @@ export const DIALOGUES = {
           { text: 'I am ready. Let us finish this.', next: 'ready', choice: { key: 'final', value: 'comply' } },
           { text: 'Not until you tell me what happened to the others.', next: ['others', 'others2', 'others3'], choice: { key: 'final', value: 'challenge' }, topic: 'subjects' },
           {
-            text: 'Subject 06 is in the glass. I can hear them.',
+            text: 'Subject 04 is in the glass. I can hear them.',
             when: { requires: ['shadow.exit.seen'] },
             next: ['xshadow1', 'xshadow2'],
             choice: { key: 'final.shadow', value: 'challenge' },
@@ -190,8 +190,8 @@ export const DIALOGUES = {
       others2: { lines: ['You are still asking.', 'They are not waiting for you, Subject 07.'], end: true },
       others3: { mood: 'angry', lines: ['Enough.', 'One more question, and you may stay here with them.'], end: true },
       ready: { lines: ['Excellent. Enter the authorization code at the lock.'], end: true },
-      xshadow1: { mood: 'lie', lines: ['Subject 06 was released, Subject 07.', 'You are hearing the ventilation.'], end: true },
-      xshadow2: { mood: 'angry', lines: ['Subject 06 is gone.', 'Whatever is whispering to you, it is not them.'], end: true },
+      xshadow1: { mood: 'lie', lines: ['Subject 04 was withdrawn, Subject 07.', 'You are hearing the ventilation.'], end: true },
+      xshadow2: { mood: 'angry', lines: ['Subject 04 is gone.', 'Whatever is whispering to you, it is not them.'], end: true },
       others: {
         lines: [
           'The others are not part of this evaluation.',
@@ -201,6 +201,36 @@ export const DIALOGUES = {
         end: true,
       },
       again: { lines: ['Enter the authorization code at the lock.'], end: true },
+    },
+  },
+
+  // The end of Chapter 1: the exit is open, and the player looks into the glass once more, hoping to see the figure.
+  // For once NOVA does not deny or punish: she has noticed, and she calms them. Nothing here counts towards the ending.
+  'dlg.glass-calm': {
+    id: 'dlg.glass-calm',
+    speaker: 'NOVA',
+    tag: 'NOVA // EXIT CHAMBER',
+    title: 'NOVA',
+    doneFlag: 'nova.glass.calmed',
+    hub: 'start',
+    entry: [{ node: 'start' }],
+    nodes: {
+      start: {
+        mood: 'calm',
+        lines: [
+          'You are looking into the glass again, Subject 07.',
+          'It is all right. After a long evaluation the mind keeps searching for a familiar shape. It is a very human thing to do.',
+          'Whatever you hoped to see there, you do not have to keep looking for it.',
+        ],
+        choices: [
+          { text: 'I saw someone in there. More than once.', next: 'saw' },
+          { text: 'You are right. I am just tired.', next: 'tired' },
+          { text: 'Someone left things behind for me.', when: { requires: ['s6.found'] }, next: 'left' },
+        ],
+      },
+      saw: { mood: 'calm', lines: ['I know. I watched you look for them, room after room.', 'You were never alone in here, Subject 07. You are not alone now.'], end: true },
+      tired: { mood: 'pleased', lines: ['Then rest your eyes. The hardest part is behind you.', 'The door is open. Walk through it when you are ready.'], end: true },
+      left: { mood: 'calm', lines: ['Then keep them, if they comfort you.', 'Some things are easier to carry than to understand. We will talk about them later.'], end: true },
     },
   },
 };

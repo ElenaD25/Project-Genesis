@@ -132,7 +132,7 @@ async function afterSolve() {
 }
 
 /** walk through the corridor with real key presses until the transition starts */
-async function walkThroughCorridor(afterStay, beforeGo) {
+async function walkThroughCorridor(afterStay, beforeGo, { direct = false } = {}) {
   const d = await page.evaluate(() => {
     const g = window.__GENESIS__;
     return { x: g.room.data.door.x, z: -g.room.data.size.d / 2 - 1.0 };
@@ -155,6 +155,13 @@ async function walkThroughCorridor(afterStay, beforeGo) {
   if (s.mode === 'panel' && /LEAVING/.test(s.title)) {
     check('one-way warning appears before the door and says the room cannot be revisited', /one-way/i.test(s.body) && /cannot return/i.test(s.body) && /optional evidence/i.test(s.body), s.body);
     check('the warning offers two clickable choices', (await page.locator('#panel-choices button').count()) === 2);
+    if (direct) {
+      await page.waitForTimeout(300);
+      if (beforeGo) await beforeGo();
+      await page.click('#panel-choices button[data-choice="0"]');
+      await sim(0.1);
+      return;
+    }
     const z0 = s.z;
     await page.click('#panel-choices button[data-choice="1"]');
     await sim(0.3);
@@ -166,17 +173,14 @@ async function walkThroughCorridor(afterStay, beforeGo) {
     for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.4);
     await page.keyboard.up('KeyW');
     await page.evaluate(() => window.__GENESIS__.input.clear());
-    check('walking up to the door again shows the warning again', (await dlg()).mode === 'panel');
-    await page.waitForTimeout(400);
-    if (beforeGo) await beforeGo();
-    await page.click('#panel-choices button[data-choice="0"]');
-    await sim(0.1);
+    const second = await dlg();
+    check('having stayed once, the door takes the player straight through: no second question', second.mode !== 'panel', `mode=${second.mode}`);
   } else {
     check('one-way warning appeared', false, JSON.stringify(s));
   }
 }
-async function intoNextRoom(from, to, roomName, afterStay, beforeGo) {
-  await walkThroughCorridor(afterStay, beforeGo);
+async function intoNextRoom(from, to, roomName, afterStay, beforeGo, opts) {
+  await walkThroughCorridor(afterStay, beforeGo, opts);
   check(`${from}: walking through the open exit door starts a transition`, ['transition', 'playing'].includes((await dbg()).mode));
   for (let i = 0; i < 10 && (await dbg()).room !== to; i++) await sim(0.3);
   await sim(1.0);
@@ -231,6 +235,24 @@ async function solve(...ids) {
     await settleCutscene();
     check(`${id} (${d.type}) solved with real clicks`, await page.evaluate((id) => window.__GENESIS__.puzzles.isCompleted(id), id));
   }
+}
+
+/** Through the open exit at the end of the chamber's corridor (after the final code). */
+async function walkOut() {
+  await page.evaluate(() => {
+    const g = window.__GENESIS__;
+    g.player.teleport(g.room.data.door.x, -g.room.data.size.d / 2 - 1.0);
+    g.cameraCtl.yaw = 0;
+  });
+  await sim(0.2);
+  await page.keyboard.down('KeyW');
+  for (let i = 0; i < 20 && (await dbg()).mode === 'playing'; i++) await sim(0.5);
+  await page.keyboard.up('KeyW');
+  await page.evaluate(() => window.__GENESIS__.input.clear());
+}
+async function afterFinalCutscene() {
+  await page.waitForFunction(() => window.__GENESIS__.mode !== 'puzzle', null, { timeout: 8000 }).catch(() => {}); // the keypad closes a moment after the right code
+  for (let i = 0; i < 30 && (await dbg()).mode === 'cutscene'; i++) await sim(0.5);
 }
 
 async function enterCode(code) {
@@ -339,7 +361,7 @@ await page.keyboard.up('ShiftLeft');
   check('the full code is never shown automatically', !(await text('#hud')).includes('46813') && s.expectedCode === null);
   await look('glass-etching');
   await look('desk-drawer');
-  check('the HUD shows 5 Genesis coins at the start', (await text('#coin-count')) === '5' && (await dbg()).coins === 5);
+  check('the HUD shows 3 Genesis coins at the start', (await text('#coin-count')) === '3' && (await dbg()).coins === 3);
   await look('wall-clock');
   await solve('pz.arrival-clock');
   check('nothing in the first room is punished: no glitch, no strike so far', (await page.evaluate(() => [window.__GENESIS__.punish.active, window.__GENESIS__.punish.waiting])).every((x) => !x));
@@ -354,23 +376,23 @@ await page.keyboard.up('ShiftLeft');
   await settleCutscene();
   s = await dbg();
   check('Door 01 is open and the player can move again', s.door === 'open' && s.mode === 'playing');
-  check('clearing the room earns a Genesis coin: 6', (await text('#coin-count')) === '6');
+  check('clearing the room alone does not pay yet: still 3', (await text('#coin-count')) === '3');
   check('all three reception puzzles are done: room solved, exit door opening', s.flags['room.reception.solved'] === true);
   await sim(3);
   check('the corridor exit door is open', (await dbg()).exitDoor === 'open');
   await shot('04-reception-solved');
   await intoNextRoom('reception', 'testing', 'TESTING ROOM', async () => {
-    // staying a while: Subject 06's three things appear, and go into the inventory for Chapter 2
+    // staying a while: Subject 04's three things appear, and go into the inventory for Chapter 2
     await sim(0.3);
     check('staying makes the notes appear', await flag('stay.reception'));
-    // Subject 06 waits until NOVA is silent before whispering
+    // Subject 04 waits until NOVA is silent before whispering
     const novaWasTalking = await page.evaluate(() => window.__GENESIS__.voice.speaking);
     let whispered = false;
     await sim(0.3);
     if (novaWasTalking) check('while NOVA is talking, the whisper waits (not shown, not heard)', !(await text('#toasts')).includes('You stayed') && (await page.evaluate(() => !!window.__GENESIS__._pending06)));
     await page.evaluate(() => window.__GENESIS__.voice.stop()); // NOVA has finished (speech timing in a headless browser is not reliable)
     for (let i = 0; i < 10 && !whispered; i++) { await sim(0.1); whispered = (await text('#toasts')).includes('You stayed'); }
-    check('Subject 06 whispers once NOVA has finished', whispered, `NOVA was talking: ${novaWasTalking}`);
+    check('Subject 04 whispers once NOVA has finished', whispered, `NOVA was talking: ${novaWasTalking}`);
     for (const n of [1, 2, 3]) await look(`s6-note-${n}`);
     const st = await dbg();
     check('all three are collected into the inventory', ['item.s6-photo', 'item.s6-map-b1', 'item.s6-wristband'].every((i) => st.inventory.includes(i)) && st.flags['s6.reception.all'] === true);
@@ -385,6 +407,7 @@ await page.keyboard.up('ShiftLeft');
     await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(g.room.data.door.x, -g.room.data.size.d / 2 - 1.0); });
     await sim(0.2);
   });
+  check('moving on from the cleared Reception earned exactly 1 coin: 4', (await text('#coin-count')) === '4' && (await dbg()).coins === 4);
   await shot('05-testing-arrival');
 }
 
@@ -429,15 +452,28 @@ await page.keyboard.up('ShiftLeft');
   await settleCutscene();
   check('switches and dials alone no longer solve the testing room', !(await flag('room.testing.solved')));
   {
+    const p = await interact('door-panel');
+    await closePanel();
+    check('door unlocked but tasks left: the door panel does not say "Inspection complete"', !/Inspection complete/i.test(p) && /still open: 4/.test(p), p);
+    const finished = await page.evaluate(() => { const g = window.__GENESIS__; const sn = g.objectives.snapshot(); return { done: sn.groups.flatMap((x) => x.items).filter((i) => i.done).length, shown: document.querySelectorAll('#obj-list li.done').length, all: sn.groups.flatMap((x) => x.items).length, rows: document.querySelectorAll('#obj-list li:not(.grp)').length, collapsed: !!document.querySelector('#obj-list li.done-count') }; });
+    check('finished tasks stay in the list, ticked, in their place', finished.done > 0 && finished.shown === finished.done && finished.rows === finished.all && !finished.collapsed, JSON.stringify(finished));
+  }
+  {
     const before = Number(await text('#coin-count'));
     await interact('supply-locker');
     await beginPuzzleFromPanel();
-    for (let i = 0; i < 3; i++) await page.click('#pz-hint');
-    check('three free hints, then the button offers an extra hint for a coin', /1 COIN/.test(await text('#pz-hint')) && Number(await text('#coin-count')) === before);
+    check('the hint button says the hints are free here', /2 FREE/.test(await text('#pz-hint')));
+    for (let i = 0; i < 2; i++) {
+      await page.click('#pz-hint');
+      await page.waitForTimeout(700);
+    }
+    check('two free hints in this room, then the button shows the price before anything is spent', /1 COIN/.test(await text('#pz-hint')) && Number(await text('#coin-count')) === before);
     await page.click('#pz-hint');
     check('the first press only asks to confirm, nothing is spent', /BUY/.test(await text('#pz-hint')) && Number(await text('#coin-count')) === before && /Press H again/.test(await text('#hint-card')));
+    await page.waitForTimeout(700);
     await page.click('#pz-hint');
-    check('the second press buys the extra hint: one coin less', Number(await text('#coin-count')) === before - 1 && /EXTRA HINT 1\/2/.test(await text('#hint-card')), await text('#hint-card'));
+    await page.click('#pz-hint'); // a double click
+    check('the second press buys the hint: exactly one coin less, even with a double click', Number(await text('#coin-count')) === before - 1 && /BOUGHT/.test(await text('#hint-card')), await text('#hint-card'));
     check('the extra hint guides without giving the code', !(await text('#hint-card')).includes('238'));
     await shot('07b-extra-hint');
     await page.click('#pz-close');
@@ -445,14 +481,19 @@ await page.keyboard.up('ShiftLeft');
   }
   await solve('pz.days-lock', 'pz.station-pattern', 'pz.memory-station', 'pz.number-series');
   s = await dbg();
+  await sim(3);
+  const panelDone = await interact('door-panel');
+  await closePanel();
+  check('all tasks done and the corridor exit open: now the door panel says "Inspection complete"', /Inspection complete/.test(panelDone) && (await flag('room.testing.exitOpen')), panelDone);
+  s = await dbg();
   check('testing room: inspection and puzzles complete, door 02 open, room solved', s.flags['room.testing.inspected'] && s.flags['room.testing.solved'] && s.door === 'open', JSON.stringify({ obj: s.objectives, mode: s.mode, door: s.door, f: ['dlg.testing-brief.done', 'lamps.seen', 'switch.inspected', 'maint.inspected'].map((f) => s.flags[f]) }));
   await sim(3);
   await intoNextRoom('testing', 'observation', 'OBSERVATION ROOM', null, async () => {
     // a whisper is waiting while the warning is open; going straight on must drop it
     await page.evaluate(() => window.__GENESIS__._say06('Do not go yet.'));
     check('a whisper waits while the warning is open', await page.evaluate(() => !!window.__GENESIS__._pending06));
-  });
-  check('going straight on silences Subject 06: no whisper follows through the door', await page.evaluate(() => !window.__GENESIS__._pending06 && !document.querySelector('#toasts .toast.whisper') && !(window.__GENESIS__.voice.current?.channel === 'whisper')));
+  }, { direct: true });
+  check('going straight on silences Subject 04: no whisper follows through the door', await page.evaluate(() => !window.__GENESIS__._pending06 && !document.querySelector('#toasts .toast.whisper') && !(window.__GENESIS__.voice.current?.channel === 'whisper')));
 }
 
 // --- AREA 3: OBSERVATION ROOM
@@ -502,6 +543,7 @@ await page.keyboard.up('ShiftLeft');
   check('four digits so far (4,6,8,1) + chip 3 = 5 collected', Object.keys(s.digits).length === 5, JSON.stringify(s.digits));
   // mid-level reload: refresh the page and Continue
   await sim(3);
+  const coinsBefore = (await dbg()).coins;
   await page.evaluate(() => window.__GENESIS__.save.flush());
   await page.reload();
   await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
@@ -511,6 +553,7 @@ await page.keyboard.up('ShiftLeft');
   await page.waitForTimeout(400);
   s = await dbg();
   check('Continue restores room, digits, inventory, journal and lives', s.room === 'observation' && Object.keys(s.digits).length === 5 && s.inventory.includes('item.chip-s06') && s.journal.includes('jr.restricted-memo') && s.lives === 2);
+  check('Continue keeps the Genesis coins (no reset, no extra reward)', s.coins === coinsBefore && (await text('#coin-count')) === String(coinsBefore), `${s.coins} vs ${coinsBefore}`);
   check('Continue restores the opened door and the solved corridor', s.door === 'open' && s.flags['room.observation.solved']);
   await sim(3);
   check('the exit door is already open after loading', (await dbg()).exitDoor === 'open');
@@ -541,6 +584,21 @@ await page.keyboard.up('ShiftLeft');
   await waitMode('cutscene', 5000);
   check('correct code: the final cutscene plays', true);
   await shot('12-final-cutscene');
+  await afterFinalCutscene();
+  s = await dbg();
+  check('after the final cutscene the exit stands open and the player walks out on their own', s.mode === 'playing' && s.exitDoor === 'open' && !s.ending, `mode=${s.mode} exit=${s.exitDoor}`);
+  // Looking into the glass once more, hoping to see the figure: NOVA notices, and calms the player
+  await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(4, 0); g.cameraCtl.yaw = Math.PI * 1.5; g.cameraCtl.pitch = 0; });
+  for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.3);
+  const calmText = await text('#panel-body');
+  check('looking into the glass again: NOVA opens a calming conversation', (await dbg()).mode === 'panel' && /looking into the glass again/.test(calmText), calmText.slice(0, 120));
+  check('the glass is empty now, and NOVA does not punish the look', await page.evaluate(() => { const g = window.__GENESIS__; return g.room.shadow.alpha === 0 && !g.punish.active && !g.punish.waiting; }));
+  await shot('12b-nova-calm');
+  await page.click('[data-choice="0"]');
+  await sim(0.1);
+  check('her answer is reassuring', /not alone/.test(await text('#panel-body')));
+  await closePanel();
+  await walkOut();
   await page.waitForFunction(() => window.__GENESIS__.mode === 'ending', null, { timeout: 20000 }).catch(async () => {
     for (let i = 0; i < 12 && (await dbg()).mode !== 'ending'; i++) await sim(0.5);
   });
@@ -577,6 +635,7 @@ check('SPACE skips the intro', (await dbg()).mode === 'playing' && !(await visib
 await page.waitForTimeout(400);
 s = await dbg();
 check('run 2: new game starts a fresh Reception Room (old save replaced)', s.room === 'reception' && s.lives === 5 && Object.keys(s.digits).length === 0 && s.ending === null);
+check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (await text('#coin-count')) === '3');
 
 {
   // reception, mandatory only
@@ -652,6 +711,7 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   }
   await waitMode('gameover', 3000).catch(() => {});
   s = await dbg();
+  const coinsAtGameOver = s.coins;
   check('five wrong final codes use all lives: game over', s.mode === 'gameover' && s.lives === 0 && (await visible('#gameover')));
   await shot('14-gameover');
   await page.click('#retry-btn');
@@ -660,14 +720,18 @@ check('run 2: new game starts a fresh Reception Room (old save replaced)', s.roo
   check('Retry returns to the start of the exit chamber, not the game start', s.room === 'exit' && s.lives === 5 && s.mode === 'playing');
   check('earlier areas stay solved after Retry (digits and chip kept)', Object.keys(s.digits).length === 5 && s.inventory.includes('item.chip-s06') && s.flags['room.observation.solved'] === true);
   check('the lock must be powered again after the retry', s.flags['exit.powered'] !== true);
+  check('Retry keeps the Genesis coins', s.coins === coinsAtGameOver && (await text('#coin-count')) === String(coinsAtGameOver));
   await look('names-wall');
   await solve('pz.power-grid', 'pz.last-question'); // skipped if the checkpoint kept them
   await interact('exit-lock');
   await beginPuzzleFromPanel();
   await enterCode('46813');
+  await afterFinalCutscene();
+  await walkOut();
   await page.waitForFunction(() => window.__GENESIS__.mode === 'ending', null, { timeout: 20000 }).catch(async () => {
     for (let i = 0; i < 14 && (await dbg()).mode !== 'ending'; i++) await sim(0.5);
   });
+  check('walking straight out, without looking into the glass, NOVA says nothing more', !(await flag('nova.glass.calmed')));
   s = await dbg();
   const at = await text('#ending');
   check('Ending A: the compliant subject', s.ending === 'A' && at.includes('COMPLIANT SUBJECT'));

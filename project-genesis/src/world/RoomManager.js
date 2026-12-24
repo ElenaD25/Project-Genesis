@@ -171,7 +171,7 @@ export class RoomManager {
       this.props.set(p.id, mesh);
     }
 
-    // Props that only appear later (what Subject 06 left behind) start hidden; Game shows them when their flag is set
+    // Props that only appear later (what Subject 04 left behind) start hidden; Game shows them when their flag is set
     for (const p of data.props) if (p.appearsWith) this.setPropVisible(p.id, false);
 
     // The figure in the glass: one pane at a time, across all the panes of the room

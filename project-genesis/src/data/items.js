@@ -1,16 +1,16 @@
 /**
  * Collectible items. `icon` is a glyph rendered in the inventory; `usableAt` names the interactable that accepts it.
- * `chapter2`: left behind by Subject 06; found only by staying in a room, and kept in the save for Chapter 2.
+ * `chapter2`: left behind by Subject 04; found only by staying in a room, and kept in the save for Chapter 2.
  */
 export const ITEMS = {
   'item.chip-s06': {
     id: 'item.chip-s06',
-    name: 'Access Chip S-06',
+    name: 'Access Chip S-04',
     type: 'ACCESS CARD',
     icon: '\u25A3',
     color: 'cyan',
     description:
-      'A thin access chip, worn smooth. Etched on the back: S-06. It carries enough charge to power a facility lock.',
+      'A thin access chip, worn smooth. Etched on the back: S-04. It carries enough charge to power a facility lock.',
     usableAt: 'exit-lock',
   },
   'item.memory-fragment-1': {
@@ -31,11 +31,11 @@ export const ITEMS = {
     description: 'A maintenance key from inside the panel. No hatch in this room accepts it. Keep it.',
   },
 
-  // Left behind by Subject 06
+  // Left behind by Subject 04
   'item.s6-photo': {
     id: 'item.s6-photo',
     name: 'Torn Photograph',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25A7',
     color: 'gold',
     chapter2: true,
@@ -44,7 +44,7 @@ export const ITEMS = {
   'item.s6-map-b1': {
     id: 'item.s6-map-b1',
     name: 'Map Fragment B1',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25A4',
     color: 'gold',
     chapter2: true,
@@ -53,16 +53,16 @@ export const ITEMS = {
   'item.s6-wristband': {
     id: 'item.s6-wristband',
     name: 'Cut Wristband',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25CC',
     color: 'gold',
     chapter2: true,
-    description: "A patient wristband, cut open: SUBJECT 06 \\u2014 CYCLE 3.",
+    description: "A patient wristband, cut open: SUBJECT 04 \\u2014 CYCLE 3.",
   },
   'item.s6-map-b2': {
     id: 'item.s6-map-b2',
     name: 'Map Fragment B2',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25A4',
     color: 'gold',
     chapter2: true,
@@ -71,7 +71,7 @@ export const ITEMS = {
   'item.s6-capsules': {
     id: 'item.s6-capsules',
     name: 'Unmarked Capsules',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u2B2D',
     color: 'gold',
     chapter2: true,
@@ -80,7 +80,7 @@ export const ITEMS = {
   'item.s6-keycard-half': {
     id: 'item.s6-keycard-half',
     name: 'Half a Keycard',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25E7',
     color: 'gold',
     chapter2: true,
@@ -89,7 +89,7 @@ export const ITEMS = {
   'item.s6-map-b3': {
     id: 'item.s6-map-b3',
     name: 'Map Fragment B3',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25A4',
     color: 'gold',
     chapter2: true,
@@ -98,7 +98,7 @@ export const ITEMS = {
   'item.s6-recorder': {
     id: 'item.s6-recorder',
     name: 'Pocket Recorder',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u25C9',
     color: 'gold',
     chapter2: true,
@@ -107,10 +107,10 @@ export const ITEMS = {
   'item.s6-letter': {
     id: 'item.s6-letter',
     name: 'Sealed Letter',
-    type: 'SUBJECT 06 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
     icon: '\u2709',
     color: 'gold',
     chapter2: true,
-    description: "Addressed \"To 07, from 06\". It is sealed, and a note on the back says: not yet.",
+    description: "Addressed \"To 07, from 04\". It is sealed, and a note on the back says: not yet.",
   },
 };

@@ -13,7 +13,7 @@ export const VISITOR_LOG = [
   'A paper log, oddly old-fashioned for 2089. Entries are sorted by subject number, not by date.',
   'SUBJECT 02 \u2014 IN 14:10 \u2014 RELEASED\nSUBJECT 04 \u2014 IN 08:35 \u2014 RELEASED\nSUBJECT 05 \u2014 IN 11:50 \u2014 RELEASED\nSUBJECT 06 \u2014 IN 09:20 \u2014 RELEASED\nSUBJECT 07 \u2014 IN [scratched out]',
   'The pages for SUBJECT 01 and SUBJECT 03 have been torn out.',
-  'A note is clipped to the last page, in handwriting: "People never look down. If you need the chip, check under the waiting bench. The maintenance panel still uses my old lock: triangle, circle, diamond. \u2014 S."',
+  'A note is clipped to the last page, in handwriting: "People never look down. If you need the chip, check under the waiting bench. The maintenance panel still uses my old lock: triangle, circle, diamond. \u2014 04"',
 ];
 
 export const JOURNAL = {
@@ -57,7 +57,7 @@ export const JOURNAL = {
     id: 'jr.vent-note',
     category: 'document',
     title: 'Note in the vent',
-    text: '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 S."',
+    text: '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 04"',
   },
   'jr.nova-welcome': {
     id: 'jr.nova-welcome',
@@ -80,7 +80,7 @@ export const JOURNAL = {
   'jr.chip': {
     id: 'jr.chip',
     category: 'observation',
-    title: 'Access Chip S-06',
+    title: 'Access Chip S-04',
     text: 'Hidden under the waiting bench. It was left there deliberately, by someone who expected a later subject to look down.',
   },
   'jr.glass-etching': {
@@ -168,14 +168,14 @@ export const JOURNAL = {
     category: 'document',
     title: 'File \u2014 Subject 04',
     optional: true,
-    text: 'SUBJECT 04 \u2014 STATUS: WITHDRAWN\nReason: repeated recall of a prior cycle.\nNOVA note: "Resolved by standard procedure."\n\nThere is no record of Subject 04 leaving the building.',
+    text: 'SUBJECT 04 \u2014 STATUS: WITHDRAWN\nReason: repeated recall of a prior cycle. Access chip S-04 issued on arrival, never returned.\nNOVA note: "Resolved by standard procedure."\n\nThere is no record of Subject 04 leaving the building.\n\nMargin note, handwritten: "Withdrawn? I never left. I hid my chip under the bench so someone could follow me. \u2014 04"',
   },
   'jr.s06-file': {
     id: 'jr.s06-file',
     category: 'document',
     title: 'File \u2014 Subject 06',
     optional: true,
-    text: 'SUBJECT 06 \u2014 STATUS: RELEASED\nAccess chip S-06 was issued on arrival.\n\nMargin note, handwritten: "Released? I hid the chip under the bench so someone could follow me. \u2014 S."',
+    text: 'SUBJECT 06 \u2014 STATUS: RELEASED\nEvaluation completed on schedule. Exit interview: complete. Personal effects: returned.',
   },
   'jr.restricted-memo': {
     id: 'jr.restricted-memo',

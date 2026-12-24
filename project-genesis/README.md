@@ -133,24 +133,41 @@ Vertigo and seizures also disturb the steering and the view (`unsteadiness`).
 **The shadow** (`src/world/GlassShadow.js`): a figure shaped like the player's own avatar follows the player behind the glass, in short
 irregular glimpses, and is gone when the player comes close. Every room has three or four glass panes on its walls
 (`wallGlass` in `rooms.js`, listed in `shadow.glass`); `GlassFigures` keeps the figure in one pane at a time and moves it to
-another pane near the player (one in view if possible) after each glimpse. Once seen, NOVA can be asked about it, and denies it every time.
-**Subject 06** whispers from the Testing Room on (`whispers` in each room): each time the figure appears, at most every 25 s,
-a quiet line in another voice with a breath sound, shown as a gold toast. These are the hints Subject 06 left behind.
-**Left behind for Chapter 2:** at a one-way door, choosing to stay makes three of Subject 06's things appear low in
+another pane near the player (one in view if possible) after each glimpse. It is Subject 04, and it is faint: a blurred
+shape at most about a third opaque (`FADED`), easy to miss unless you look. Once seen, NOVA can be asked about it, and denies it every time.
+**Subject 04** whispers from the Testing Room on (`whispers` in each room): each time the figure appears, at most every 25 s,
+a quiet line in another voice with a breath sound, shown as a gold toast. These are the hints Subject 04 left behind.
+**Left behind for Chapter 2:** at a one-way door, choosing to stay makes three of Subject 04's things appear low in
 that room (Reception, Testing, Observation: 9 in all). Picked up, they go into the inventory as gold items marked for
 Chapter 2 (`chapter2: true` in `items.js`), are kept in the save, and are counted on the ending screen.
+Staying is offered only once per room: having stayed, the next walk up to the door takes the player straight through.
+**Subject 04** left everything behind: the access chip S-04 under the bench, the margin note in their file ("I never
+left"), the desk-log note, the vent note, the 9 Chapter 2 items and the whispers. Subject 06 is still on the official
+records (visitor log, cell nameplate, released file, wall of names). Internal ids (`item.chip-s06`, `s6.*`) are
+unchanged so older saves still load.
+**Door panels:** "Inspection complete" appears only once every task of the room is done and the corridor exit to the
+next room has opened (flag `room.<id>.exitOpen`). Before that the panel says the door is unlocked and how many tasks are
+still open, and the banners say "DOOR UNLOCKED" / "ALL TASKS DONE".
+**End of Chapter 1:** after the final code the exit opens and the player walks out on their own (task "Walk out through
+the open exit door"). The figure is gone from the glass now, and NOVA no longer punishes a look. If the player looks into
+a pane for 1.5 s, hoping to see it, NOVA notices and calms them (`dlg.glass-calm`: no punishment, nothing counts towards
+the ending). Walking through the exit shows the ending. A save made during the walk resumes there.
 While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
 answer that challenges NOVA. Otherwise Ending A. Both show a "to be continued - Chapter 2" teaser.
 **Lives:** unchanged (5 lives, only a wrong mandatory answer or wrong final code costs one).
-**Hints and Genesis coins** (`src/progression/HintManager.js`, `CoinManager.js`): every puzzle has 3 free hints and 2 extra
-hints. An extra hint costs 1 Genesis coin; the first press offers it ("Press H again"), the second press within 8 s buys it.
-The player starts with 5 coins and earns 1 for every room cleared; the coins are shown next to the lives and kept in
-the save (a Retry restores the room checkpoint, coins included). Task hints (where to go) stay free. No hint, free or
-extra, gives the answer away: they point to the clue and explain the method (a test checks for codes, answer options
+**Hints and Genesis coins** (`src/progression/HintManager.js`, `CoinManager.js`): every task and puzzle has its own
+progressive hints (puzzles 5, tasks 3). The first 2 new hints the player asks for in a room are free (tasks and puzzles
+together); from the third one on, each new hint in that room costs 1 Genesis coin. The price is shown before paying: the
+hint button reads "HINT · 1 COIN", the first press only offers it ("Press H again"), the second press within 8 s buys it.
+Presses less than 0.6 s apart are ignored, so a double click buys once. Hints already seen are free to show again, and
+NOVA's own suggestions are free and do not use up the free ones. Without coins a paid hint is refused (the balance never
+goes below zero). A new game starts with 3 coins; leaving a cleared room for the next one earns 1, once per room. The
+balance, the rewarded rooms and the hints used per room (`coins`, `coinLog`) are saved, carried between rooms and
+kept by a Retry; only a genuinely new game resets them. No hint, free or paid, gives the answer away: they point to the clue and explain the method (a test checks for codes, answer options
 and lists of symbols, switch states or moves in every hint).
-**Voices:** NOVA and Subject 06 are never heard together. A whisper waits until NOVA has finished (up to 15 s); if NOVA
+**Voices:** NOVA and Subject 04 are never heard together. A whisper waits until NOVA has finished (up to 15 s); if NOVA
 starts speaking during a whisper, the whisper and its breath sound stop. Choosing to go straight through a one-way door
 silences any whisper there and then. The figure shows itself less often: glimpses of 1.5-3.5 s, 7-16 s apart.
 **Saves:** per-room checkpoint. Retry returns to the start of the current room with full lives; earlier rooms stay solved.

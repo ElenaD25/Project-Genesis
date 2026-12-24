@@ -56,17 +56,8 @@ export class HUD {
       n.textContent = `${g.done}/${g.total}`;
       head.append(n);
       nodes.push(head);
-      // A long list keeps the open tasks and only counts the finished ones
-      const long = g.items.length > 6;
-      const doneCount = g.items.filter((it) => it.done).length;
-      if (long && doneCount) {
-        const li = document.createElement('li');
-        li.className = 'done-count';
-        li.textContent = `${doneCount} done`;
-        nodes.push(li);
-      }
+      // Every task stays in the list, in its original order; a finished one is ticked and struck through
       for (const it of g.items) {
-        if (long && it.done) continue;
         const li = document.createElement('li');
         li.className = `${it.done ? 'done' : ''} ${it.required ? '' : 'optional'}`.trim();
         const box = document.createElement('span');
@@ -77,6 +68,7 @@ export class HUD {
         nodes.push(li);
       }
     }
+    this.objList.classList.toggle('dense', nodes.length > 14); // long lists get a tighter line so they all fit
     this.objList.replaceChildren(...nodes);
   }
 
