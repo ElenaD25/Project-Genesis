@@ -1,6 +1,7 @@
 import { HUD } from './HUD.js';
 import { h } from './dom.js';
 import { NovaFace } from './NovaFace.js';
+import { INTRO_CARDS } from '../data/intro.js';
 
 /**
  * Owns every DOM overlay: main menu, pause, settings, credits, game over, ending, inspect panel, error.
@@ -109,12 +110,12 @@ export class UIManager {
     this.el.start.classList.toggle('hidden', !v);
   }
 
-  /** The opening: `shot` from data/intro.js, or null when it is over. */
+  /** The opening: `shot` from data/intro.js, or null when it is over. Its `card` is one of INTRO_CARDS. */
   introShot(shot) {
     this.$('intro').classList.toggle('hidden', !shot);
     this.$('app').classList.toggle('memory', !!shot?.memory);
     this.$('intro-line').textContent = '';
-    for (const c of ['form', 'letter', 'elapsed']) this.$(`intro-${c}`).classList.toggle('hidden', shot?.card !== c);
+    for (const c of INTRO_CARDS) this.$(`intro-${c}`).classList.toggle('hidden', shot?.card !== c);
   }
 
   introLine(text) {

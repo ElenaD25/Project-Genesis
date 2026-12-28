@@ -232,9 +232,12 @@ a personality that changes with the evidence found. Journal entries marked optio
 After each reply the other answers can be tried too; only the first answer counts towards the ending. Every answer can
 be used once per game: afterwards it stays listed, ticked and greyed ("ASKED"), and cannot be picked again, also when the
 conversation is opened later (flags `asked.<dialogue>.<node>.<n>`, saved like every flag).
-**Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here (the advertisement on television,
-the application, the letter of admission, the arrival), told by NOVA, and ends
-with the first steps out of the pod, where the player takes over. Space, Enter or Esc skips it; Continue and Retry do not play it.
+**Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): about **two minutes** when not skipped (11 shots, ~125 s), told by
+NOVA: an ordinary evening alone in his flat, the advertisement on television, the application with its strange questions,
+three weeks of medical pre-screening (card), the letter of admission, the journey and the visitor pass (phone, keys and
+wallet kept at the gate), the arrival in the quiet facility, the hesitation at the pod, the countdown, and the wake. It ends
+with the first steps out of the pod, where the player takes over. Each line may carry its own `tone`; the cards of
+#intro are listed in `INTRO_CARDS`; shots in the flat are marked `home`. Space, Enter or Esc skips it; Continue and Retry do not play it.
 **Voice:** NOVA speaks through the browser's speech synthesis (`src/audio/NovaVoice.js`); the voice depends on the
 player's system and can be chosen or switched off in Settings; the text is always shown.
 **Face:** a 3D hologram sculpted in code (`src/ui/NovaHead.js`), animated by `src/ui/NovaFace.js`; moods: calm, pleased, cold, angry, lie.
@@ -312,15 +315,15 @@ Subject 04's ids, v2 -> v3 adds the logical-room flags and keeps every item alre
 Continue restores room, position, narrative choices and, once finished, the ending screen.
 
 ### Tested
-Results after the second round of changes (no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
+Results after the latest changes (the two-minute intro; before it: no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
 - `npm run build`: OK.
 - `node tests/sim.mjs`: all Phase 1 logic tests passed. `node tests/phase2.mjs`: all Phase 2 logic tests passed.
-- `node tests/phase3.mjs`: all 281 checks passed. New checks: no figure, whispers, hiding places or chip in Chapter 1;
+- `node tests/phase3.mjs`: all 290 checks passed. New checks: the intro lasts about two minutes, its shots are in order, every card exists, every line has time to be said; no figure, whispers, hiding places or chip in Chapter 1;
   two whispers and rare apparitions per Chapter 2 room; the eight Chapter 2 hiding places (keycard half in the Transfer
   Corridor) open and close like drawers and are empty afterwards; NOVA kind in the Transfer Corridor; the first Testing
   Room talk without the "not relevant" line; the signs (doors, cells, booth); the booth door collider, and a log reachable
   only inside the booth; the voice tones and voice choice; the v4 -> v5 save migration.
-- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 302 checks passed. Run 1 plays Chapter 1: no figure or
+- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 305 checks passed. Run 1 first plays the whole intro (all ten shots before the wake, the four cards, screenshots of the evening, the screening and the visitor pass), then Chapter 1: no figure or
   whispers, door signs, the drawer and locker animations, a reload, then the plain "LEAVE THE ARRIVAL WING?" question
   (Not yet, asked again, Go) and CHAPTER 1 COMPLETE. Run 2: mandatory content only, a game over and Retry, then all of
   Chapter 2. It stays in the Transfer Corridor and takes map B2 and the keycard half; the hiding place slides open and

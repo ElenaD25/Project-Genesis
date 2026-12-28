@@ -52,7 +52,7 @@ export class Intro {
     if (!this.shot) return this.end();
     this.ui.introShot(this.shot);
     this.setFade(1);
-    if (!['advert', 'apply'].includes(this.shot.id)) this._leaveHome();
+    if (!this.shot.home) this._leaveHome();
     this.model.body.rotation.set(0, 0, 0);
     this.model.body.position.z = 0;
     this.env.power = this.shot.light ?? (this.shot.memory ? MEMORY : 0); // each time has its own light, from the first frame
@@ -67,7 +67,7 @@ export class Intro {
     if (line && this.t >= line.at && (!this.talking || this.t > dur + OVERRUN)) {
       this.said++;
       this.ui.introLine(line.text);
-      this.voice.converse([line.text], { tone: id === 'sleep' ? 'cold' : 'calm' });
+      this.voice.converse([line.text], { tone: line.tone ?? 'calm' });
     }
     this[`_${id}`]?.(this.t, dt);
     const last = this.index === INTRO.length - 1;
@@ -177,11 +177,19 @@ export class Intro {
     this.model.body.position.z = -lean * 0.45; // bend at the hips, not at the feet
   }
 
+  /** An ordinary evening: slumped on the sofa, the city in the window behind. */
+  _evening(t, dt) {
+    this._sit(dt, 0.06 * Math.sin(t * 0.7));
+    this.model.armR.rotation.x = -0.9 + 0.15 * smooth((t - 6) / 1.5); // a phone in the hand, then not
+    this._camera([HOME.x - 1.4, 1.3, HOME.z + 1.9], [HOME.x - 0.7, 1.45, HOME.z + 1.3], t / this.shot.dur);
+    this.look.set(HOME.x + 0.4, 1.2, HOME.z - 3);
+  }
+
   _advert(t, dt) {
     this._sit(dt, 0.4 * smooth((t - 7.6) / 1.6)); // the call for volunteers gets their attention
     this.home.draw(t);
     this._cue('jingle', t > 0.3, () => this.sfx.hint());
-    this._camera([HOME.x + 1.5, 1.9, HOME.z - 3.1], [HOME.x + 0.8, 1.65, HOME.z - 1.8], t / 12);
+    this._camera([HOME.x + 1.5, 1.9, HOME.z - 3.1], [HOME.x + 0.8, 1.65, HOME.z - 1.8], t / this.shot.dur);
     this.look.set(HOME.x + 0.1, 1.5, HOME.z + 3);
   }
 
@@ -190,33 +198,33 @@ export class Intro {
     this.home.draw(8 + t);
     for (const at of [1.8, 2.9, 4.2, 5.4]) this._cue(`field${at}`, t > at, () => this.sfx.blip());
     this._cue('sent', t > 6.8, () => this.sfx.complete());
-    this._camera([HOME.x - 1.5, 1.45, HOME.z + 2.1], [HOME.x - 1.2, 1.4, HOME.z + 1.8], t / 10);
+    this._camera([HOME.x - 1.5, 1.45, HOME.z + 2.1], [HOME.x - 1.2, 1.4, HOME.z + 1.8], t / this.shot.dur);
     this.look.set(HOME.x + 1.15, 1.05, HOME.z - 0.5);
   }
 
   _arrival(t, dt) {
-    this._walk(dt, [[0, 0, 7.2], [8, 0, -3]]);
-    this._camera([2.4, 1.2, 0.5], [2.2, 1.7, -4.2], t / 9);
+    this._walk(dt, [[0, 0, 7.2], [4.5, 0, 2.6], [6.5, 0, 2.6], [10.5, 0, -3]], t > 4.5 && t < 6.5 ? 0.5 * Math.sin((t - 4.5) * 1.6) + Math.PI : null);
+    this._camera([2.4, 1.2, 0.5], [2.2, 1.7, -4.2], t / this.shot.dur);
     this._follow(1.2);
   }
 
   _pod(t, dt) {
     // NOVA says there was no hesitation. There was.
-    if (t < 4.6) this._walk(dt, [[0, -3.2, 5.5], [1.9, -5.4, 5.5], [2.6, -5.4, 5.5], [3.2, -5.05, 5.5], [4.6, -5.05, 5.5]], -EAST);
-    else this._walk(dt, [[4.6, -5.05, 5.5], [5.5, -5.9, 5.5], [5.8, -6.2, 5.5, POD.y], [6.5, POD.x, POD.z, POD.y]], t < 6.5 ? -EAST : EAST);
-    this._cue('shut', t > 7.6, () => this.sfx.door());
-    this._glass(1 - smooth((t - 7.6) / 1.5));
-    this._lamp(0x22d3ee, 0.05 + 0.2 * smooth((t - 7.6) / 1.5));
-    this._camera([-3.4, 1.9, 2.6], [-4, 1.6, 3.5], t / 10);
+    if (t < 6.6) this._walk(dt, [[0, -3.2, 5.5], [1.9, -5.4, 5.5], [2.6, -5.4, 5.5], [3.2, -5.05, 5.5], [6.6, -5.05, 5.5]], -EAST);
+    else this._walk(dt, [[6.6, -5.05, 5.5], [7.5, -5.9, 5.5], [7.8, -6.2, 5.5, POD.y], [8.5, POD.x, POD.z, POD.y]], t < 8.5 ? -EAST : EAST);
+    this._cue('shut', t > 9.6, () => this.sfx.door());
+    this._glass(1 - smooth((t - 9.6) / 1.5));
+    this._lamp(0x22d3ee, 0.05 + 0.2 * smooth((t - 9.6) / 1.5));
+    this._camera([-3.4, 1.9, 2.6], [-4, 1.6, 3.5], t / this.shot.dur);
     this.look.set(-6.3, 1.35, 5.4);
   }
 
   _sleep(t, dt) {
     this._stand(dt);
-    this.model.body.rotation.x = 0.2 * smooth((t - 3) / 4);
+    this.model.body.rotation.x = 0.2 * smooth((t - 4.5) / 4);
     this._lamp(0x22d3ee, 0.25 + 0.12 * Math.sin(t * 5));
-    this.env.setPower(MEMORY - (MEMORY - 0.12) * smooth((t - 1) / 6));
-    this._camera([-4.3, 1.9, 5.2], [-5.4, 2, 5.5], t / 8);
+    this.env.setPower(MEMORY - (MEMORY - 0.12) * smooth((t - 1.5) / 7.5));
+    this._camera([-4.3, 1.9, 5.2], [-5.4, 2, 5.5], t / this.shot.dur);
     this.look.set(POD.x, 1.85, POD.z);
   }
 

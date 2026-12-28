@@ -395,6 +395,22 @@ body:has(#panel:not(.hidden)) #controls-hint { display: none; }
 #intro-form .send { display: grid; margin-top: 20px; text-align: center; letter-spacing: 0.22em; font-size: 14px; }
 #intro-form .send > * { grid-area: 1 / 1; padding: 10px; border: 1px solid var(--cyan); border-radius: 5px; }
 #intro-form .send b { background: #0f7f8f; animation: intro-in 0.25s 6.8s backwards; }
+#intro-screening, #intro-pass { position: absolute; left: 50%; top: 45%; width: min(440px, 86vw); padding: 26px 32px; transform: translate(-50%, -50%) rotate(0.8deg); background: #f2f4f6; color: #1d2330; box-shadow: 0 0 70px rgba(150, 190, 255, 0.28); animation: intro-in 1.2s ease-out; }
+#intro-pass { width: min(380px, 80vw); transform: translate(-50%, -50%) rotate(-2deg); background: #dfe8ee; border-top: 14px solid #5a21d6; border-radius: 6px; }
+#intro-screening .from, #intro-pass .from { font-size: 12px; letter-spacing: 0.3em; color: #2d6f86; }
+#intro-screening h2, #intro-pass h2 { margin: 10px 0 14px; font-weight: 300; font-size: 26px; letter-spacing: 0.2em; }
+#intro-screening dl, #intro-pass dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0; font-size: 14px; }
+#intro-screening dt, #intro-pass dt { color: #5d6575; }
+#intro-screening dd, #intro-pass dd { margin: 0; font-weight: 600; }
+#intro-screening dd { animation: intro-in 0.3s backwards; } /* the results come in one after the other */
+#intro-screening dd:nth-of-type(1) { animation-delay: 1.2s; }
+#intro-screening dd:nth-of-type(2) { animation-delay: 2.2s; }
+#intro-screening dd:nth-of-type(3) { animation-delay: 3s; }
+#intro-screening dd:nth-of-type(4) { animation-delay: 3.8s; }
+#intro-screening dd:nth-of-type(5) { animation-delay: 4.8s; }
+#intro-screening .stamp { position: absolute; right: 26px; bottom: 22px; padding: 4px 12px; border: 3px solid #b3123f; color: #b3123f; font-weight: 700; letter-spacing: 0.25em; transform: rotate(-12deg); animation: intro-stamp 0.35s 6.6s ease-in backwards; }
+#intro-pass p { margin: 16px 0 0; font-size: 13px; color: #5d6575; }
+@keyframes intro-stamp { from { opacity: 0; transform: rotate(-12deg) scale(2.2); } }
 #intro-elapsed { position: absolute; left: 0; right: 0; top: 47%; text-align: center; font-size: 18px; letter-spacing: 0.35em; color: rgba(232, 230, 255, 0.75); animation: intro-in 1s ease-out; }
 #intro-elapsed b { color: var(--magenta); }
 @keyframes intro-in { from { opacity: 0; } }

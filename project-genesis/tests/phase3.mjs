@@ -28,6 +28,8 @@ import { ITEMS } from '../src/data/items.js';
 import { JOURNAL, journalOfChapter } from '../src/data/journal.js';
 import { LEVEL, CHAPTERS, placeOf, sameRoom, chapterOf } from '../src/data/level.js';
 import { ROOMS } from '../src/data/rooms.js';
+import { INTRO, INTRO_CARDS } from '../src/data/intro.js';
+import { readFileSync } from 'node:fs';
 import { OBJECTIVE_SETS } from '../src/data/objectives.js';
 import { DIALOGUES } from '../src/data/dialogue.js';
 import { RoomManager } from '../src/world/RoomManager.js';
@@ -872,6 +874,26 @@ const solveRoom = (w, room, skip = []) => {
   w.save.flush();
   const back = world(w.storage).save.load();
   check('a Chapter 2 save loads in its room, with its flags, journal and items', back.ok && back.progress.room === 'archive' && back.progress.flags['room.transfer.solved'] && back.progress.journal.includes('jr.ch2-transfer-filed') && back.progress.inventory.includes('item.s04-keycard-half'));
+}
+
+// ------------------------------------------------------------------ the intro: about two minutes when not skipped
+{
+  const FADE = 0.8;
+  const total = INTRO.reduce((a, x) => a + x.dur, 0) + FADE * (INTRO.length - 1);
+  check('the intro lasts about two minutes', total >= 115 && total <= 130, String(total));
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const stage = readFileSync(new URL('../src/narrative/Intro.js', import.meta.url), 'utf8');
+  check('every intro card is in the page, and every shot uses a known card', INTRO_CARDS.every((c) => html.includes(`id="intro-${c}"`)) && INTRO.every((x) => !x.card || INTRO_CARDS.includes(x.card)));
+  check('every shot that is not black is staged', INTRO.every((x) => x.black || stage.includes(`_${x.id}(t`)));
+  check('unique shot ids', new Set(INTRO.map((x) => x.id)).size === INTRO.length);
+  check('the living room comes first, then the facility', INTRO.slice(0, 3).every((x) => x.home) && INTRO.slice(3).every((x) => !x.home));
+  check('the story is told in order: home, application, screening, letter, journey, arrival, pod, sleep, wake', INTRO.map((x) => x.id).join() === 'evening,advert,apply,screening,letter,journey,arrival,pod,sleep,gap,wake');
+  // Roughly 3.4 words a second at NOVA's rate, plus a pause at each full stop: every line ends inside its shot
+  const speech = (t) => t.split(/\s+/).length / 3.4 + (t.match(/[.?!]/g) ?? []).length * 0.25;
+  const late = INTRO.flatMap((x) => x.lines.map((l, i) => ({ x, l, end: l.at + speech(l.text), next: x.lines[i + 1]?.at ?? x.dur + 1.5 }))).filter((o) => o.end > o.next);
+  check('each intro line has time to be said before the next one', !late.length, late.map((o) => o.x.id + ': ' + o.l.text).join(' | '));
+  check('the countdown is cold, the rest calm', INTRO.flatMap((x) => x.lines).filter((l) => l.tone).map((l) => l.tone + l.text.slice(0, 3)).join() === 'coldTen' && TONES.cold);
+  check('NOVA still says nobody forced him, and that he is early', INTRO.some((x) => x.lines.some((l) => l.text.includes('Nobody forced you'))) && INTRO.at(-1).lines.at(-1).text === 'You are early.');
 }
 
 console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');

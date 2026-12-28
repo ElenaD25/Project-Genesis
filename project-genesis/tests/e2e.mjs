@@ -298,8 +298,26 @@ check('a new game opens with the intro, without the HUD', s.mode === 'intro' && 
 await shot('01b-intro');
 // Shots wait for NOVA's voice, which does not run faster with the simulation: allow for the longest wait
 const introShot = () => page.evaluate(() => window.__GENESIS__.intro?.shot.id);
-for (let i = 0; i < 90 && !['wake', undefined].includes(await introShot()); i++) await sim(2);
+const seenShots = [];
+const seenCards = new Set();
+const introStart = await page.evaluate(() => performance.now());
+for (let i = 0; i < 240 && !['wake', undefined].includes(await introShot()); i++) {
+  const id = await introShot();
+  if (id && seenShots.at(-1) !== id) {
+    seenShots.push(id);
+    if (['evening', 'screening', 'journey'].includes(id)) {
+      await sim(3);
+      await shot(`01c-intro-${id}`);
+    }
+  }
+  for (const c of ['form', 'screening', 'letter', 'pass']) if (await visible(`#intro-${c}`)) seenCards.add(c);
+  await sim(1);
+}
 check('the intro reaches the pod in the present', (await introShot()) === 'wake');
+check('the intro tells the whole story, in order', seenShots.join() === 'evening,advert,apply,screening,letter,journey,arrival,pod,sleep,gap', seenShots.join());
+check('the intro shows the application, the screening, the letter and the visitor pass', seenCards.size === 4, [...seenCards].join());
+check('the living room is gone once the intro leaves home', await page.evaluate(() => window.__GENESIS__.intro.home === null));
+console.log(`      (intro up to the wake: ${Math.round(((await page.evaluate(() => performance.now())) - introStart) / 1000)} s of browser time)`);
 for (let i = 0; i < 20 && (await dbg()).mode === 'intro'; i++) await sim(2);
 s = await dbg();
 check('after the intro the player has control, out of the pod', !(await visible('#intro')) && (await visible('#hud')) && s.player.x > -4 && s.player.y < 0.01, JSON.stringify(s.player));
