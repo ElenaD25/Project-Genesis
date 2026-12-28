@@ -708,6 +708,9 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   check('the inventory and journal of Chapter 1 are kept', before.inventory.every((i) => c.inventory.includes(i)) && before.journal.every((j) => c.journal.includes(j)) && c.journal.includes('jr.visitor-log') && !c.inventory.some((i) => /s04/.test(i)));
   check('the chapter checkpoint is saved on arrival', c.flags['room.ch2.r1.entered'] === true && c.flags['chapter.ch2.started'] === true && (await page.evaluate(() => window.__GENESIS__.save.checkpoint?.room)) === 'transfer');
   await shot('16-ch2-transfer');
+  const tSigns = await page.evaluate(() => window.__GENESIS__.room.signs.map((x) => x.text));
+  check('the Transfer Corridor numbers its sealed rooms and signs the way in', ['ROOM W1 \u00B7 SEALED', 'ROOM W3 \u00B7 SEALED', 'ROOM W2 \u00B7 READY', 'ROOM W4 \u00B7 READY', 'ENTRANCE \u00B7 FROM THE ARRIVAL WING', 'GATE B \u00B7 RECORDS ARCHIVE'].every((t) => tSigns.includes(t)), tSigns.join(' | '));
+  check('the entrance behind the player is a closed double door', await page.evaluate(() => ['entry-leaf-l', 'entry-leaf-r', 'entry-lintel', 'entry-lock'].every((id) => window.__GENESIS__.room.props.get(id)?.visible)));
   // A reload and Continue bring the player back into Chapter 2 (not to the Chapter 1 ending)
   await page.evaluate(() => window.__GENESIS__.save.flush());
   await page.reload();

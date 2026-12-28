@@ -195,9 +195,10 @@ export class RoomManager {
     this.interactables = buildInteractables(data);
     if (db) this._buildDoorAndCorridor(data, wallMat);
 
-    // Signs: above the room's door (door.label), and any others the room lists (cells, a booth...)
+    // Signs: above the room's door (door.label), above the door the player came in by (entry.label), and any others the room lists (cells, a booth...)
     this.signs = [];
     if (data.door?.label) this._addSign({ text: data.door.label, pos: [data.door.x, data.door.height + 0.42, -hd + 0.09], w: 2.2, h: 0.55 });
+    if (data.entry?.label) this._addSign({ text: data.entry.label, pos: [0, 3.3, hd - 0.09], yaw: Math.PI, w: 2.2, h: 0.55 }); // the way in
     for (const l of data.labels ?? []) this._addSign(l);
     return this;
   }

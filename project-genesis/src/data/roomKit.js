@@ -95,7 +95,25 @@ export const backDoor = (to, name) => ({
   back: to,
   content: { tag: 'PASSAGE', title: name.toUpperCase(), lines: [`The passage back to the ${name}.`] },
 });
-export const entryFrame = () => glow('entry-frame', [0, 1.4, 7.93], [2.4, 2.8, 0.05], 0x22d3ee, 0.22, { color: 0x14141f });
+/**
+ * The door the player came in through, in the south wall: a closed double door like the room's own exit (two leaves,
+ * a lit frame, a lock panel). `locked`: it does not open again (red); otherwise it leads back (cyan). Its sign is the
+ * room's `entry.label`.
+ */
+export const entryFrame = ({ locked = true } = {}) => {
+  const c = locked ? 0xff3b6b : 0x22d3ee;
+  const leaf = { color: 0x14141f, roughness: 0.35, metalness: 0.85 };
+  return [
+    glow('entry-frame', [0, 1.4, 7.94], [2.4, 2.8, 0.04], c, 0.12, { color: 0x14141f }),
+    { id: 'entry-leaf-l', pos: [-0.6, 1.39, 7.88], size: [1.19, 2.76, 0.1], ...leaf },
+    { id: 'entry-leaf-r', pos: [0.6, 1.39, 7.88], size: [1.19, 2.76, 0.1], ...leaf },
+    glow('entry-seam', [0, 1.4, 7.825], [0.035, 2.5, 0.02], c, 1.2),
+    glow('entry-post-l', [-1.24, 1.42, 7.87], [0.08, 2.84, 0.12], c, 1.4),
+    glow('entry-post-r', [1.24, 1.42, 7.87], [0.08, 2.84, 0.12], c, 1.4),
+    glow('entry-lintel', [0, 2.84, 7.87], [2.56, 0.08, 0.12], c, 1.4),
+    glow('entry-lock', [-1.75, 1.4, 7.92], [0.4, 0.6, 0.06], c, locked ? 1.0 : 0.7),
+  ];
+};
 export const exitStatus = (x = -7) => glow('exit-status', [x, 2.9, -14.36], [1.2, 0.08, 0.05], 0xff3b6b, 1.4);
 export const SPAWN_NEXT = { x: 0, z: 6.2, yaw: 0 };
 export const CORRIDOR = (label, next) => ({

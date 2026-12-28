@@ -77,6 +77,14 @@ export const CH2_ROOMS = {
     ],
     door: { id: 'gate-b', x: 0, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.transfer.inspected', label: ['GATE B', 'RECORDS ARCHIVE'] },
     corridor: CORRIDOR(['RECORDS ARCHIVE', 'AUTHORIZED STAFF'], 'archive'),
+    entry: { label: ['ENTRANCE', 'FROM THE ARRIVAL WING'] },
+    // The sealed rooms behind the windows, numbered as the records number them: odd on the left, even on the right
+    labels: [
+      { text: ['ROOM W1', 'SEALED'], pos: [-3.03, 3.3, -4], yaw: Math.PI / 2, w: 1.9, h: 0.48 },
+      { text: ['ROOM W3', 'SEALED'], pos: [-3.03, 3.3, 4], yaw: Math.PI / 2, w: 1.9, h: 0.48 },
+      { text: ['ROOM W2', 'READY'], pos: [3.03, 3.3, -4], yaw: -Math.PI / 2, w: 1.9, h: 0.48 },
+      { text: ['ROOM W4', 'READY'], pos: [3.03, 3.3, 4], yaw: -Math.PI / 2, w: 1.9, h: 0.48 },
+    ],
     novaKind: true, // the first room of Chapter 2: NOVA is still kind and supportive here (Subject 04 still whispers)
     // The figure stands in the sealed rooms behind the windows, where nobody can be. Only now and then: Chapter 2 is
     // where Subject 04 first shows itself (Chapter 3 brings more).
@@ -84,7 +92,7 @@ export const CH2_ROOMS = {
     whispers: ['The gate opened. Nobody went through it.', 'Read the times, not the words.'],
 
     props: [
-      entryFrame(),
+      ...entryFrame(),
       // The partitions: the corridor runs between them; the sealed rooms lie behind the windows
       wallPiece('part-l-0', -3.2, -8, -6),
       wallPiece('part-l-1', -3.2, -2, 2),
@@ -303,13 +311,14 @@ export const CH2_ROOMS = {
     inspectedMessage: 'The archive door is now unlocked. The Observation Wing lies beyond it.',
     flagColors: [{ flag: 'ch2.index.read', prop: 'index-terminal-screen', color: 0xffa63d }],
     door: { id: 'archive-door', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.archive.inspected', label: ['ARCHIVE DOOR', 'OBSERVATION WING'] },
+    entry: { label: ['ENTRANCE', 'FROM THE TRANSFER CORRIDOR'] },
     corridor: CORRIDOR(['OBSERVATION WING', 'RESTRICTED'], 'wing'),
     // Also inside the locked server cage, where nobody can stand
     shadow: { glass: ['cage-glass', 'pane-a1', 'pane-a2', 'pane-a3'], absence: [20, 40] },
     whispers: ['Three rows. All of them me.', 'Drawer R. You know the day.'],
 
     props: [
-      entryFrame(),
+      ...entryFrame(),
       // Server racks inside a glass cage, right of the middle
       ...[-3, 0.5].flatMap((z, i) => [
         solid(`rack-${i}`, [5, 1.1, z], [3.0, 2.2, 0.8], 0x15151f),
@@ -549,6 +558,7 @@ export const CH2_ROOMS = {
     inspectedMessage: 'The wing door is now unlocked. The way out of the wing lies beyond it.',
     flagColors: [{ flag: 'ch2.presence.seen', prop: 'presence-terminal-screen', color: 0xf2f2ff }],
     door: { id: 'wing-door', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.wing.inspected', label: ['WING DOOR', 'EXIT'] },
+    entry: { label: ['ENTRANCE', 'FROM THE RECORDS ARCHIVE'] },
     corridor: CORRIDOR(['WING C', 'EXIT'], null),
     // Seen more clearly here, a little more often: in the empty cells, in the booth, in the windows
     shadow: { glass: ['cell-wall', 'booth-glass', 'pane-w1', 'pane-w2', 'pane-w3'], absence: [14, 28], faded: 0.5 },
@@ -560,7 +570,7 @@ export const CH2_ROOMS = {
     ],
 
     props: [
-      entryFrame(),
+      ...entryFrame(),
       // Right: four empty glass cells
       { ...glass('cell-wall', [6.5, 1.5, 0], [0.1, 3, 12]), shadowOffset: 0.6 },
       glow('cell-wall-top', [6.5, 3.05, 0], [0.2, 0.1, 12.1], 0xff3b6b, 1.0),

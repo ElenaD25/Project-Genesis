@@ -30,6 +30,8 @@ import { LEVEL, CHAPTERS, placeOf, sameRoom, chapterOf } from '../src/data/level
 import { ROOMS } from '../src/data/rooms.js';
 import { INTRO, INTRO_CARDS } from '../src/data/intro.js';
 import { readFileSync } from 'node:fs';
+import { CharacterModel } from '../src/player/CharacterModel.js';
+import { Box3 } from 'three';
 import { OBJECTIVE_SETS } from '../src/data/objectives.js';
 import { DIALOGUES } from '../src/data/dialogue.js';
 import { RoomManager } from '../src/world/RoomManager.js';
@@ -287,8 +289,21 @@ const solveRoom = (w, room, skip = []) => {
   check('and slides back in', d.position.distanceTo(d0) < 1e-6);
   check('loading another room forgets the moving parts of the last one', (rm.load('wing'), Object.keys(rm.partsState()).length === 0));
   // Signs on the doors and on the cells
-  check('the wing has signs: its door, the four cells (Cell 2 names Subject 04) and the booth door', ['WING DOOR \u00B7 EXIT', 'CELL 1', 'CELL 2 \u00B7 SUBJECT 04', 'CELL 3', 'CELL 4', 'OBSERVATION BOOTH \u00B7 RESTRICTED'].every((t) => rm.signs.some((s) => s.text === t)) && rm.signs.length === 6, rm.signs.map((s) => s.text).join(' | '));
+  check('the wing has signs: its door, the four cells (Cell 2 names Subject 04) and the booth door', ['WING DOOR \u00B7 EXIT', 'CELL 1', 'CELL 2 \u00B7 SUBJECT 04', 'CELL 3', 'CELL 4', 'OBSERVATION BOOTH \u00B7 RESTRICTED', 'ENTRANCE \u00B7 FROM THE RECORDS ARCHIVE'].every((t) => rm.signs.some((s) => s.text === t)) && rm.signs.length === 7, rm.signs.map((s) => s.text).join(' | '));
   check('every room\'s door is labelled', Object.values(ROOMS).every((r) => r.door?.label?.length === 2 && r.door.label[0]));
+  check('every room the player walks into has a sign over the door they came in by', Object.values(ROOMS).filter((r) => r.props.some((x) => x.id === 'entry-frame')).every((r) => r.entry?.label?.length === 2));
+  check('the entrance is a real closed door: two leaves, a lit frame and a lock panel', ['entry-leaf-l', 'entry-leaf-r', 'entry-seam', 'entry-post-l', 'entry-post-r', 'entry-lintel', 'entry-lock'].every((id) => ROOMS.transfer.props.some((x) => x.id === id)));
+  check('the entrance leaves are only to look at: no new walls', ROOMS.transfer.props.filter((x) => x.id.startsWith('entry-')).every((x) => !x.collide));
+  check('a door that leads back is cyan, a one-way door red', ROOMS.testing.props.find((x) => x.id === 'entry-lintel').emissive === 0x22d3ee && ROOMS.transfer.props.find((x) => x.id === 'entry-lintel').emissive === 0xff3b6b);
+  const shield = ROOMS.transfer.props.find((x) => x.id === 'intercom-t');
+  const lock = ROOMS.transfer.props.find((x) => x.id === 'entry-lock');
+  check('the entrance lock panel does not overlap the intercom', Math.abs(lock.pos[0] - shield.pos[0]) > (lock.size[0] + shield.size[0]) / 2);
+  rm.load('transfer');
+  const winSigns = rm.signs.filter((s) => /^ROOM W/.test(s.text));
+  check('the Transfer Corridor numbers its sealed rooms: W1, W3 on the left, W2, W4 on the right', winSigns.map((s) => s.text.slice(5, 7) + (s.pos[0] < 0 ? 'L' : 'R')).join() === 'W1L,W3L,W2R,W4R', winSigns.map((s) => s.text).join(' | '));
+  check('each room sign hangs above its own window', ['win-w1', 'win-w3', 'win-w2', 'win-w4'].every((id, i) => { const w = ROOMS.transfer.props.find((x) => x.id === id); const s = winSigns[i]; return Math.abs(s.pos[2] - w.pos[2]) < 0.01 && Math.sign(s.pos[0]) === Math.sign(w.pos[0]) && Math.abs(Math.abs(s.pos[0]) - 3.03) < 0.01 && s.pos[1] > w.pos[1] + w.size[1] / 2; }));
+  check('the Transfer Corridor entrance reads FROM THE ARRIVAL WING', rm.signs.some((s) => s.text === 'ENTRANCE \u00B7 FROM THE ARRIVAL WING' && s.pos[2] > 7.8));
+  rm.load('wing');
   const cellSigns = rm.signs.filter((s) => /^CELL/.test(s.text));
   check('the cell signs hang on the glass of each cell, numbered from the door end', cellSigns.every((s) => Math.abs(s.pos[0] - 6.43) < 0.01) && cellSigns.map((s) => s.pos[2]).join() === '-4.5,-1.5,1.5,4.5');
   // The booth: its door collider opens with the code, and the log is on a desk inside
@@ -874,6 +889,21 @@ const solveRoom = (w, room, skip = []) => {
   w.save.flush();
   const back = world(w.storage).save.load();
   check('a Chapter 2 save loads in its room, with its flags, journal and items', back.ok && back.progress.room === 'archive' && back.progress.flags['room.transfer.solved'] && back.progress.journal.includes('jr.ch2-transfer-filed') && back.progress.inventory.includes('item.s04-keycard-half'));
+}
+
+// ------------------------------------------------------------------ the player's character
+{
+  const m = new CharacterModel();
+  let meshes = 0;
+  m.root.traverse((o) => o.isMesh && meshes++);
+  check('the character keeps the pivots the game and the intro pose', ['root', 'body', 'legL', 'legR', 'armL', 'armR'].every((k) => m[k]?.isObject3D));
+  check('the character has a face, knees and elbows', meshes > 30 && m.head && m.kneeL && m.kneeR && m.elbowL && m.elbowR);
+  const box = new Box3().setFromObject(m.root, true);
+  check('the character is about 1.85 m tall, feet on the floor', Math.abs(box.max.y - 1.85) < 0.06 && Math.abs(box.min.y) < 0.03, JSON.stringify([box.min.y, box.max.y]));
+  for (let i = 0; i < 30; i++) m.update(1 / 60, 3, false);
+  const bent = m.kneeL.rotation.x + m.kneeR.rotation.x;
+  for (let i = 0; i < 120; i++) m.update(1 / 60, 0, false);
+  check('walking bends the knees; standing still straightens them', bent > 0.2 && m.kneeL.rotation.x + m.kneeR.rotation.x < 0.02);
 }
 
 // ------------------------------------------------------------------ the intro: about two minutes when not skipped

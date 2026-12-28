@@ -44,7 +44,8 @@ import { CH2_ROOMS } from './chapter2/rooms.js';
  *   puzzle:    puzzle id this object starts (a button appears in its panel when the puzzle is available)
  *   dialogue:  conversation id (data/dialogue.js); keys 1-3 pick an answer
  *   uses:      an inventory item consumed by interacting (e.g. half a keycard at a hidden compartment)
- *   door.label: [name, subtitle] shown on a sign above the room's door; `labels`: more signs ({ text, pos, yaw, w, h })
+ *   door.label: [name, subtitle] shown on a sign above the room's door; entry.label: the same above the door the player
+ *   came in by; `labels`: more signs ({ text, pos, yaw, w, h })
  *   journal:   journal entry added the first time the object is examined
  *   sfx:       'recording' plays the tape sound
  */
@@ -290,9 +291,10 @@ export const ROOMS = {
     flagColors: [{ flag: 'dlg.testing-brief.done', prop: 'brief-terminal-screen', color: 0x34f5a1 }],
     door: { id: 'door-02', x: -7, width: 2.4, height: 2.9, panelProp: 'door-panel', openFlag: 'room.testing.inspected', label: ['DOOR 02', 'ARRIVAL WING EXIT'] },
     corridor: CORRIDOR(['ARRIVAL WING', 'EXIT'], null),
+    entry: { label: ['DOOR 01', 'RECEPTION'] },
 
     props: [
-      entryFrame(),
+      ...entryFrame({ locked: false }),
       ...terminalProps('brief-terminal', -3.5, 7.2, 0xffa63d),
       // Test table and two stations in the middle of the room
       solid('test-table', [2, 0.5, -1], [3.2, 1, 1.2]),

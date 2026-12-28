@@ -140,6 +140,14 @@ open and closes again; opened later, it says it is empty).
 **Signs** (`door.label` and `labels` in the room data, drawn by `RoomManager._addSign`): every room's door has a sign
 above it (DOOR 01 · TESTING ROOM, GATE B · RECORDS ARCHIVE...). In the Observation Wing the cells read CELL 1-4 (Cell 2:
 SUBJECT 04) and the booth door OBSERVATION BOOTH · RESTRICTED.
+The door the player came in by is a real closed double door (`entryFrame`: two leaves, a lit frame, a lock panel;
+red when it is one-way, cyan in the Testing Room where it leads back) with its own sign from `entry.label`
+(ENTRANCE · FROM THE ARRIVAL WING, ...). In the Transfer Corridor each sealed room is numbered above its window:
+ROOM W1 and W3 · SEALED on the left, ROOM W2 and W4 · READY on the right, as the records number them.
+
+**The player character** (`src/player/CharacterModel.js`) is a fitted jumpsuit with the number 07 on the chest, rounded
+limbs with knees and elbows that bend when he walks, hands, shoes, and a face (eyes, brows, nose, mouth, ears, short
+hair). Standing still he breathes and turns his head a little.
 
 **NOVA's voice** is a little faster (rate 1.3) at a natural pitch, and prefers the most natural voice on the device
 (Edge's "Natural" voices, then Google's, then the macOS voices); the older robotic desktop voices come last. The first talk
@@ -315,15 +323,15 @@ Subject 04's ids, v2 -> v3 adds the logical-room flags and keeps every item alre
 Continue restores room, position, narrative choices and, once finished, the ending screen.
 
 ### Tested
-Results after the latest changes (the two-minute intro; before it: no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
+Results after the latest changes (room numbers in the Transfer Corridor, entrance doors with signs, the new character; before them: the two-minute intro; before it: no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
 - `npm run build`: OK.
 - `node tests/sim.mjs`: all Phase 1 logic tests passed. `node tests/phase2.mjs`: all Phase 2 logic tests passed.
-- `node tests/phase3.mjs`: all 290 checks passed. New checks: the intro lasts about two minutes, its shots are in order, every card exists, every line has time to be said; no figure, whispers, hiding places or chip in Chapter 1;
+- `node tests/phase3.mjs`: all 302 checks passed. New checks: the W1-W4 signs above their windows, the entrance doors and their signs, the character (pivots, face, knees and elbows, height 1.85 m, knees bend when walking); the intro lasts about two minutes, its shots are in order, every card exists, every line has time to be said; no figure, whispers, hiding places or chip in Chapter 1;
   two whispers and rare apparitions per Chapter 2 room; the eight Chapter 2 hiding places (keycard half in the Transfer
   Corridor) open and close like drawers and are empty afterwards; NOVA kind in the Transfer Corridor; the first Testing
   Room talk without the "not relevant" line; the signs (doors, cells, booth); the booth door collider, and a log reachable
   only inside the booth; the voice tones and voice choice; the v4 -> v5 save migration.
-- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 305 checks passed. Run 1 first plays the whole intro (all ten shots before the wake, the four cards, screenshots of the evening, the screening and the visitor pass), then Chapter 1: no figure or
+- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 307 checks passed (new: the Transfer Corridor room numbers and entrance sign, the closed entrance door). Run 1 first plays the whole intro (all ten shots before the wake, the four cards, screenshots of the evening, the screening and the visitor pass), then Chapter 1: no figure or
   whispers, door signs, the drawer and locker animations, a reload, then the plain "LEAVE THE ARRIVAL WING?" question
   (Not yet, asked again, Go) and CHAPTER 1 COMPLETE. Run 2: mandatory content only, a game over and Retry, then all of
   Chapter 2. It stays in the Transfer Corridor and takes map B2 and the keycard half; the hiding place slides open and
