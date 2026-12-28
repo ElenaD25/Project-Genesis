@@ -2,15 +2,24 @@
  * Puzzle definitions (data-driven). Every mandatory puzzle has an id, description, trigger (the interactable
  * that starts it), a validation type, a reward, a completion flag (puzzle.<id>.done) and optional hints.
  *
- *  type:     sequence | order | dial | switches | keypad | discovery | combo | choice | cells | dots
+ *  type:     sequence | order | dial | switches | discovery | combo | choice | cells | dots
  *            (see puzzles/puzzles/*.js)
  *  rules:    lines shown above the puzzle (connect the dots)
  *  requires: { flags: [...], items: [...] }  -> what must be true before the puzzle can start
- *  reward:   { digit, source, item, journal } -> granted exactly once on completion
+ *  reward:   { item, journal } -> granted exactly once on completion
  *  effects:  one-time world reactions on completion (persisted, replayed after loading a save)
- *  hints:    3 progressive hints (direction -> specific -> strong guidance), free of charge
+ *  hints:    progressive hints (direction -> specific -> strong guidance)
+ *
+ * Difficulty rises by chapter (data/level.js):
+ *  CH1_FULL     Chapter 1's puzzles as they were first tuned (the reference the easing is measured against).
+ *  PUZZLES      Chapter 1 (THE ARRIVAL, very easy): CH1_FULL made easier by CHAPTER1_EASIER below (short sequences
+ *               shown slowly, a small pattern, fewer options, and the method notes shown to everyone), plus
+ *               Chapter 2 (THE FORGOTTEN SUBJECT, easy rising to a little medium: data/chapter2/puzzles.js).
  */
-export const PUZZLES = {
+import { CH2_PUZZLES } from './chapter2/puzzles.js';
+
+export { CH2_PUZZLES };
+export const CH1_FULL = {
   'pz.pod-sequence': {
     id: 'pz.pod-sequence',
     room: 'reception',
@@ -27,47 +36,13 @@ export const PUZZLES = {
       sequence: [1, 3, 0, 2, 3],
       stepMs: { guided: 900, standard: 650, expert: 450 },
     },
-    reward: { digit: 4, source: 'POD 07', item: 'item.memory-fragment-1', journal: 'jr.fragment-1' },
+    reward: { item: 'item.memory-fragment-1', journal: 'jr.fragment-1' },
     hints: [
       'The counter repeats the same pattern every time. Replays are free, so watch as often as you like.',
       'The pattern is five symbols long. Say them quietly to yourself as they light up.',
       'Split it in two: remember the first three symbols, then the last two.',
       'One symbol lights up twice. Notice where it comes back, and the rest falls into place around it.',
       'Wait until the replay has finished completely, then enter the symbols slowly, one at a time.',
-    ],
-  },
-
-  'pz.timeline-order': {
-    id: 'pz.timeline-order',
-    room: 'observation',
-    type: 'order',
-    mandatory: true,
-    title: 'Record verification',
-    description: 'The records console asks you to place the subject check-ins in the order they arrived, earliest first.',
-    trigger: 'records-console',
-    requires: { flags: ['records.read', 'desk.log.read'] },
-    lockedMessage: {
-      guided: 'Verification needs reference data. The visitor log from the reception desk lists arrival times.',
-      standard: 'Verification needs reference data. Look for a record of arrivals.',
-      expert: 'Verification unavailable.',
-    },
-    config: {
-      cards: [
-        { id: 's02', label: 'SUBJECT 02' },
-        { id: 's04', label: 'SUBJECT 04' },
-        { id: 's05', label: 'SUBJECT 05' },
-        { id: 's06', label: 'SUBJECT 06' },
-      ],
-      solution: ['s04', 's06', 's05', 's02'],
-      note: { guided: 'The arrival times are in your journal, in the visitor log.' },
-    },
-    reward: { digit: 1, source: 'RECORDS CONSOLE' },
-    hints: [
-      'The visitor log lists subjects by number, not by time. Compare the arrival times.',
-      'Read each subject\u2019s IN time in your journal (J), in the visitor log.',
-      'Write the four times down and compare the hours first, then the minutes.',
-      'Only the four subjects on the console matter. Leave anyone else in the log out of it.',
-      'Place the earliest arrival first and the latest last; the two in the middle are then easy to compare.',
     ],
   },
 
@@ -90,7 +65,7 @@ export const PUZZLES = {
       start: [0, 0, 0],
       solution: [1, 2, 0],
     },
-    reward: { digit: 8, source: 'MAINTENANCE PANEL', item: 'item.service-key' },
+    reward: {},
     effects: [
       { type: 'slideProp', id: 'maint-cover', delta: [0, 0, 0.75] },
       { type: 'setPropColor', id: 'maint-panel', color: 0x34f5a1 },
@@ -124,7 +99,7 @@ export const PUZZLES = {
       note: { guided: 'A lit lamp means ON. Read the rack from top to bottom.' },
     },
     effects: [{ type: 'setPropColor', id: 'switch-panel-body', color: 0x34f5a1 }],
-    reward: { digit: 6, source: 'CALIBRATION PANEL' },
+    reward: {},
     hints: [
       'The lamp rack on the same wall is not decoration. It shows a state you must reproduce.',
       'A lit lamp means the switch is ON. Count the lamps from the top of the rack.',
@@ -134,20 +109,6 @@ export const PUZZLES = {
     ],
   },
 
-  'pz.chip-hunt': {
-    id: 'pz.chip-hunt',
-    room: 'reception',
-    type: 'discovery',
-    mandatory: true,
-    title: 'Hidden chip',
-    description: 'Find the access chip somebody hid in the reception area.',
-    completesOnFlag: 'chip.found',
-    countsForDifficulty: false,
-    reward: { digit: 3, source: 'ACCESS CHIP' },
-    hints: [],
-  },
-
-  // =================================================================== more puzzles in every room
   // Reception: the stopped clock
   'pz.arrival-clock': {
     id: 'pz.arrival-clock',
@@ -284,246 +245,82 @@ export const PUZZLES = {
     ],
   },
 
-  // Observation Room
-  'pz.dots': {
-    id: 'pz.dots',
-    room: 'observation',
-    type: 'dots',
-    mandatory: true,
-    title: 'Circuit board',
-    description: 'A board of contacts is set into the table. A card beside it lists the rules.',
-    rules: [
-      'Begin at the glowing white ring and end at the solid black dot.',
-      'Draw one unbroken line through every dot, each exactly once.',
-      'Move only up, down, left or right. No diagonals.',
-      'Never join two pink dots directly.',
-    ],
-    trigger: 'dot-table',
-    config: {
-      cols: 4,
-      rows: 4,
-      start: [0, 0],
-      end: [3, 0],
-      pink: ['1:1', '3:1', '0:3', '3:3', '2:1', '1:2'],
-    },
-    reward: { journal: 'jr.circuit' },
-    effects: [{ type: 'setPropColor', id: 'dot-table-top', color: 0x34f5a1 }],
+};
+
+/**
+ * How Chapter 1 differs from CH1_FULL. Only what is listed changes; `config` is merged key by key.
+ * Clues in the rooms stay valid: every easier answer is still the one the room points to.
+ */
+const SLOW = { guided: 1100, standard: 950, expert: 750 }; // ms per symbol (was 900 / 650 / 450)
+export const CHAPTER1_EASIER = {
+  'pz.pod-sequence': {
+    config: { sequence: [1, 3, 0], stepMs: SLOW, note: { standard: 'Three symbols. Replays are free: watch as often as you like.' } },
     hints: [
-      'Pink dots must always be separated by a plain dot. Start with the corners: they have only two neighbours.',
-      'Dots on the edges and in the corners have few ways in and out. Decide those parts of the line first.',
-      'The line has to finish at the black dot, so plan backwards from it as well as forwards from the white ring.',
-      'Every pink dot needs a plain dot on both sides of it along the line. Check each pink dot\u2019s neighbours.',
-      'Stuck? Click an earlier dot to go back to it, and try its other neighbour from there.',
+      'The counter repeats the same pattern every time. Replays are free, so watch as often as you like.',
+      'The pattern is only three symbols long. Say them quietly to yourself as they light up.',
+      'Remember the first symbol, then the two that follow it.',
+      'Name each symbol as it lights up. Words are easier to remember than shapes.',
+      'Wait until the replay has finished completely, then enter the symbols slowly, one at a time.',
     ],
   },
-
-  'pz.camera-feeds': {
-    id: 'pz.camera-feeds',
-    room: 'observation',
-    type: 'switches',
-    mandatory: true,
-    title: 'Camera feeds',
-    description: 'A note taped over the panel: "Keep a feed running for every cell with a nameplate. Switch off everything else."',
-    trigger: 'camera-panel',
-    requires: { flags: ['cells.seen'] },
-    lockedMessage: 'The feeds are labelled by cell. Look at the cells first.',
-    config: { count: 5, solution: [1, 1, 0, 1, 0], labels: ['CELL 03', 'CELL 04', 'CELL 05', 'CELL 06', 'HALL'] },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'camera-panel-body', color: 0x34f5a1 }],
+  'pz.memory-station': {
+    config: { sequence: [2, 0, 3], stepMs: SLOW, note: { standard: 'Three symbols, all different. Replays are free.' } },
     hints: [
-      'Which cells behind the glass have nameplates?',
-      'A feed for a cell with no nameplate is wasted. Leave those off.',
-      'Walk to the glass and read the nameplates again. Your journal (J) has them too.',
-      'Only the cells count. The note does not ask for any feed that is not a cell.',
-      'One feed for each nameplate, and nothing else.',
-    ],
-  },
-
-  'pz.vent-search': {
-    id: 'pz.vent-search',
-    room: 'observation',
-    type: 'discovery',
-    mandatory: true,
-    title: 'Hidden note',
-    description: 'Find what Subject 04 hid in the ventilation.',
-    completesOnFlag: 'vent.found',
-    countsForDifficulty: false,
-    reward: {},
-    hints: [],
-  },
-
-  'pz.vitals-dials': {
-    id: 'pz.vitals-dials',
-    room: 'observation',
-    type: 'dial',
-    mandatory: true,
-    title: 'Vitals monitor',
-    description: 'The monitor is locked with three symbol rings.',
-    trigger: 'vitals-monitor',
-    requires: { flags: ['vent.found'] },
-    lockedMessage: {
-      guided: 'Scratched into the casing: "04 \u2014 check the vent." A grille low on the entrance wall, left of where you came in, is loose.',
-      standard: 'Scratched into the casing: "04 \u2014 check the vent."',
-      expert: 'Locked.',
-    },
-    config: { symbols: ['diamond', 'triangle', 'circle', 'square'], start: [0, 0, 0], solution: [3, 0, 2] },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'vitals-screen', color: 0x34f5a1 }],
-    hints: [
-      'Subject 04 wrote the combination down and hid it.',
-      'The note from the vent names three symbols.',
-      'Open your journal (J), read the vent note again, and set the rings to it from left to right.',
-      'Each ring turns both ways. Use the arrows under a ring until its symbol matches the note.',
-      'The first symbol in the note is for the left ring, the last one for the right ring.',
-    ],
-  },
-
-  'pz.heartbeat': {
-    id: 'pz.heartbeat',
-    room: 'observation',
-    type: 'sequence',
-    mandatory: true,
-    title: 'Signal console',
-    description: 'The last signal recorded from the cells. Repeat it to clear the console.',
-    trigger: 'signal-console',
-    config: {
-      symbols: ['diamond', 'triangle', 'circle', 'square'],
-      sequence: [0, 0, 2, 1, 3, 2, 0],
-      stepMs: { guided: 900, standard: 650, expert: 450 },
-    },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'signal-screen', color: 0x34f5a1 }],
-    hints: [
-      'Replays are free. Say the symbols out loud as they light up.',
-      'Seven symbols. It opens with the same symbol twice.',
-      'Split it into groups: the first three, the next two, the last two.',
+      'Replays are free. Watch as often as you need to.',
+      'The pattern is three symbols long, and every symbol is different.',
+      'Remember the first symbol, then the two that follow it.',
       'Name the symbols as they light up. Words are easier to remember than shapes.',
       'Wait for the replay to finish completely before you press the first symbol.',
     ],
   },
-
-  'pz.missing-subject': {
-    id: 'pz.missing-subject',
-    room: 'observation',
-    type: 'choice',
-    mandatory: true,
-    title: 'Occupancy audit',
-    description: 'The audit panel asks one question before it closes the records.',
-    trigger: 'audit-panel',
-    requires: { flags: ['s04.read'] },
-    lockedMessage: {
-      guided: 'The audit needs subject files. The filing cabinets on the left wall hold them.',
-      standard: 'The audit needs subject files.',
-      expert: 'Records missing.',
-    },
+  'pz.number-series': {
+    config: { question: 'Which number comes next?   2,  4,  8,  16,  ?', options: ['24', '32', '36'], answer: 1 },
+    hints: [
+      'Look at how each number relates to the one before it.',
+      'Compare the first two numbers, then the next two. Is it the same step each time?',
+      'Adding the same amount does not keep working. Try multiplying instead.',
+      'Find the one operation that turns each number into the next one.',
+      'Check your idea on every pair on the screen, then apply it to the last number.',
+    ],
+  },
+  // Method notes for everyone (they say how to read the clue, never what the answer is)
+  'pz.maintenance-dials': { config: { note: { standard: 'The combination is in a handwritten note you found. Your journal (J) keeps it.' } } },
+  'pz.days-lock': { config: { note: { standard: 'Count the full groups of five first, then add the short group.' } } },
+  'pz.arrival-clock': { config: { note: { standard: 'Four digits: the hour first, then the minutes.' } } },
+  // A small 3 x 3 pattern instead of 4 x 4 (the station monitor shows it mirrored, data/rooms.js STATION_PATTERN)
+  'pz.station-pattern': {
     config: {
-      question: 'Which subject has no record of leaving the facility?',
-      options: ['SUBJECT 03', 'SUBJECT 04', 'SUBJECT 05', 'SUBJECT 06'],
-      answer: 1,
+      solution: [
+        [0, 1, 1],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      note: { standard: 'The monitor shows the pattern mirrored: the left column there is the right column here.' },
     },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'audit-panel', color: 0x34f5a1 }],
     hints: [
-      'The filing cabinets on the left wall hold the files of the subjects.',
-      'One file says the subject was withdrawn, and that no record shows them leaving.',
-      'Read each file to the end. Compare how each one finishes.',
-      'Your journal (J) keeps every file you have read.',
-      'Look for the file that never says the subject left the facility.',
-    ],
-  },
-
-  'pz.cell-release': {
-    id: 'pz.cell-release',
-    room: 'observation',
-    type: 'combo',
-    mandatory: true,
-    title: 'Cell control',
-    description: 'Enter the occupant numbers of the cells, starting with the cell nearest Door 03.',
-    trigger: 'cell-control',
-    requires: { flags: ['cells.seen'] },
-    lockedMessage: 'The control wants the numbers of the cells. Look through the observation glass first.',
-    config: { solution: '030406', label: 'OCCUPANTS, DOOR END FIRST' },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'cell-control-body', color: 0x34f5a1 }],
-    hints: [
-      'Each cell has a nameplate with a subject number.',
-      'Read the plates in order, starting with the cell nearest Door 03.',
-      'Write each plate\u2019s two digits one after the other.',
-      'Start at the cell closest to Door 03 and walk towards the entrance.',
-      'Six digits in all: two for each cell, in the order you pass them walking from Door 03 to the entrance.',
-    ],
-  },
-
-  // Exit Chamber
-  'pz.power-grid': {
-    id: 'pz.power-grid',
-    room: 'exit',
-    type: 'dots',
-    mandatory: true,
-    title: 'Power routing',
-    description: 'The lock has no circuit. Route power across the floor grid.',
-    rules: [
-      'Begin at the glowing white ring and end at the solid black dot.',
-      'Draw one unbroken line through every dot, each exactly once.',
-      'Move only up, down, left or right. No diagonals.',
-      'Pass the numbered dots in order: 1, then 2, then 3.',
-    ],
-    trigger: 'power-floor',
-    config: { cols: 5, rows: 4, start: [0, 0], end: [4, 3], numbers: ['1:2', '1:3', '3:0'] },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'power-floor-plate', color: 0x34f5a1 }],
-    hints: [
-      'The numbers must be passed in order: 1, then 2, then 3.',
-      'Look at where dots 1 and 2 sit. How can the line get from one to the other?',
-      'Corners and edges have few ways in and out. Plan them first.',
-      'Fill the area around the white ring before you reach dot 1, or the line will cut it off.',
-      'Stuck? Click an earlier dot to go back to it, and try its other neighbour from there.',
-    ],
-  },
-
-  'pz.last-question': {
-    id: 'pz.last-question',
-    room: 'exit',
-    type: 'choice',
-    mandatory: true,
-    title: 'Final question',
-    description: 'A plate on the pedestal: "Before you leave, answer truthfully."',
-    trigger: 'pedestal',
-    requires: { flags: ['names.seen'] },
-    lockedMessage: 'The question is about the people before you. Read the wall of names first.',
-    config: { question: 'How many subjects came before you?', options: ['Four', 'Five', 'Six', 'None'], answer: 2 },
-    reward: {},
-    effects: [{ type: 'setPropColor', id: 'pedestal-top', color: 0x34f5a1 }],
-    hints: [
-      'The wall of names lists the subjects who came before.',
-      'Read the wall from the top. Your own line is the unfinished one.',
-      'Count the names above your own line.',
-      'Your journal (J) kept the wall of names.',
-      'The subjects are numbered from 01. The number before yours tells you how many came before you.',
-    ],
-  },
-
-
-  'pz.exit-lock': {
-    id: 'pz.exit-lock',
-    room: 'exit',
-    type: 'keypad',
-    mandatory: true,
-    exit: true,
-    title: 'Exit lock',
-    description: 'Enter the five authorization digits in the correct order.',
-    trigger: 'exit-lock',
-    requires: { flags: ['exit.powered', 'code.complete', 'puzzle.pz.power-grid.done', 'puzzle.pz.last-question.done'] },
-    lockedMessage: 'The lock is not ready. The power routing and the final question come first.',
-    config: { length: 5 },
-    countsForDifficulty: false,
-    reward: {},
-    hints: [
-      'The code uses the five digits you collected. Their order matters.',
-      'A recording in the Observation Room describes the order in which subjects are processed.',
-      'Admission, calibration, maintenance, verification, retrieval. Match each stage to where you earned its digit.',
-      'The keypad lists each digit beside the place where you found it. Find the stage each place belongs to.',
-      'Admission is where you woke up. Work through the stages one at a time from there.',
+      'The reference is on the monitor of a station. Read its note too.',
+      'The monitor shows the pattern mirrored, left to right.',
+      'Work one row at a time: the leftmost tile on the monitor becomes the rightmost tile on the table.',
+      'Mirroring keeps each row where it is. The top row stays on top; only left and right swap.',
+      'Your journal (J) kept a copy of the monitor pattern, so you can mirror it without walking back.',
     ],
   },
 };
+
+/** Chapter 1 puzzles: CH1_FULL with CHAPTER1_EASIER applied. Every guided-only note is shown to everyone too. */
+function easier(base, changes) {
+  const out = {};
+  for (const [id, def] of Object.entries(base)) {
+    const ch = changes[id] ?? {};
+    const config = def.config ? { ...def.config, ...(ch.config ?? {}) } : def.config;
+    if (config?.note || def.config?.note) {
+      const note = { ...(def.config?.note ?? {}), ...(ch.config?.note ?? {}) };
+      if (note.guided && !note.standard) note.standard = note.guided;
+      if (note.standard && !note.guided) note.guided = note.standard;
+      config.note = note;
+    }
+    out[id] = { ...def, ...ch, ...(config ? { config } : {}) };
+  }
+  return out;
+}
+export const PUZZLES = { ...easier(CH1_FULL, CHAPTER1_EASIER), ...CH2_PUZZLES };

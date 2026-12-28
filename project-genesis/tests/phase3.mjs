@@ -1,37 +1,37 @@
-// Headless logic tests for Phase 3 (THE ARRIVAL): four-room data integrity, switch puzzle, room progress,
-// dialogue, ending rules, and a full scripted playthrough of both endings through the real managers.
+// Headless logic tests for Phase 3 (Chapter 1 THE ARRIVAL, Chapter 2 THE FORGOTTEN SUBJECT): room data integrity, switch puzzle,
+// room progress, dialogue, cabinets and drawers, save migration, and scripted playthroughs through the real managers.
 import { EventBus } from '../src/core/EventBus.js';
 import { GameState } from '../src/core/GameState.js';
-import { SaveManager, MemoryStorage, sanitizeProgress, SAVE_KEY } from '../src/core/SaveManager.js';
+import { SaveManager, MemoryStorage, sanitizeProgress, SAVE_KEY, SAVE_VERSION, migrate } from '../src/core/SaveManager.js';
 import { LivesManager } from '../src/progression/LivesManager.js';
-import { CodeCollectionManager } from '../src/progression/CodeCollectionManager.js';
 import { ObjectiveManager } from '../src/progression/ObjectiveManager.js';
 import { RoomProgress } from '../src/progression/RoomProgress.js';
 import { InventoryManager } from '../src/inventory/InventoryManager.js';
 import { JournalManager } from '../src/investigation/JournalManager.js';
 import { PuzzleManager } from '../src/puzzles/PuzzleManager.js';
 import { PuzzleRegistry } from '../src/puzzles/PuzzleRegistry.js';
-import { NovaVoice, pickVoice } from '../src/audio/NovaVoice.js';
+import { NovaVoice, pickVoice, TONES } from '../src/audio/NovaVoice.js';
 import { Punishments, PUNISHMENTS, DURATION, MILD, HARSH, secondsOf, unsteadiness } from '../src/narrative/Punishments.js';
 import { PlayerController as Walker, GRIP, ICE } from '../src/player/PlayerController.js';
 import { DotsPuzzle } from '../src/puzzles/puzzles/DotsPuzzle.js';
 import { GlassShadow, GlassFigures, FigureBehind, APPEARS, STAYS, FADED } from '../src/world/GlassShadow.js';
 import { DialogueManager } from '../src/narrative/DialogueManager.js';
-import { NovaChat, TOPICS, MAX_QUESTION } from '../src/narrative/NovaChat.js';
-import { resolveEnding, evidenceScore } from '../src/narrative/EndingResolver.js';
-import { evaluate } from '../src/narrative/Conditions.js';
+import { evaluate, narrativeCounts } from '../src/narrative/Conditions.js';
 import { ExitController } from '../src/world/ExitController.js';
 import { resolveContent } from '../src/world/InteractionContent.js';
 import { buildColliders, corridorBounds } from '../src/world/RoomLogic.js';
 import { knownIds } from '../src/core/Game.js';
-import { PUZZLES } from '../src/data/puzzles.js';
+import { PUZZLES, CH1_FULL, CHAPTER1_EASIER, CH2_PUZZLES } from '../src/data/puzzles.js';
+import { CH2_JOURNAL } from '../src/data/chapter2/journal.js';
+import { CH2_DIALOGUES } from '../src/data/chapter2/dialogue.js';
 import { ITEMS } from '../src/data/items.js';
-import { JOURNAL } from '../src/data/journal.js';
-import { LEVEL } from '../src/data/level.js';
+import { JOURNAL, journalOfChapter } from '../src/data/journal.js';
+import { LEVEL, CHAPTERS, placeOf, sameRoom, chapterOf } from '../src/data/level.js';
 import { ROOMS } from '../src/data/rooms.js';
 import { OBJECTIVE_SETS } from '../src/data/objectives.js';
 import { DIALOGUES } from '../src/data/dialogue.js';
-import { ENDINGS, ENDING_RULES } from '../src/data/endings.js';
+import { RoomManager } from '../src/world/RoomManager.js';
+import * as THREE from 'three';
 
 let failures = 0;
 const check = (name, cond, extra = '') => {
@@ -44,10 +44,10 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
 
 // ---------------------------------------------------------------- 1. data integrity
 {
-  check('four rooms in level order', roomIds.join() === LEVEL.rooms.join() && roomIds.length === 4);
-  check('each room leads to the next, the last leads nowhere', LEVEL.rooms.every((id, i) => ROOMS[id].next === (LEVEL.rooms[i + 1] ?? null)));
-  check('every room has an objective set with an inspection group where expected',
-    roomIds.every((id) => OBJECTIVE_SETS[id]?.id === id) && ['reception', 'testing', 'observation'].every((id) => OBJECTIVE_SETS[id].groups[0].completeFlag === `room.${id}.inspected`));
+  check('Chapter 1: Reception and Testing, then Chapter 2\'s three rooms (nothing else)', roomIds.join() === 'reception,testing,transfer,archive,wing');
+  check('Reception leads to Testing; Testing leads out of Chapter 1', ROOMS.reception.next === 'testing' && ROOMS.testing.next === null && !!ROOMS.testing.corridor.exit);
+  check('every room has an objective set with an inspection group',
+    roomIds.every((id) => OBJECTIVE_SETS[id]?.id === id && OBJECTIVE_SETS[id].groups[0].completeFlag === `room.${id}.inspected`));
   for (const id of roomIds) {
     const r = ROOMS[id];
     const props = r.props.map((p) => p.id);
@@ -79,7 +79,11 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     };
     check(`${id}: every interactable can be reached from a free spot inside its range`, r.interactables.every(reachable), r.interactables.filter((i) => !reachable(i)).map((i) => i.id).join());
   }
-  check('lock pips/status live in the exit chamber', ROOMS.exit.lock.pips.length === 5 && ROOMS.exit.lock.pips.every((p) => ROOMS.exit.props.some((x) => x.id === p)));
+  // Cabinets and drawers that open and close: every moving part is a prop of that room, and a locked one has a lock flag
+  const opens = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => i.opens).map((i) => ({ r, i })));
+  check('cabinets and drawers that open: their parts exist, each is a hinge or a slide', opens.length >= 6 && opens.every(({ r, i }) => i.opens.parts.length && i.opens.parts.every((p) => r.props.some((x) => x.id === p.prop) && ((p.hinge?.length === 2 && Math.abs(p.angle) > 1) || p.slide?.length === 3))), opens.map(({ i }) => i.id).join());
+  check('a locked one opens with its puzzle, which belongs to the same object', opens.filter(({ i }) => i.opens.lockedUntil).every(({ i }) => i.opens.lockedUntil === `puzzle.${i.puzzle}.done`) && opens.filter(({ i }) => i.opens.lockedUntil).length >= 3);
+  check('no cabinet or drawer slides away for good any more (they open and close)', !Object.values(PUZZLES).some((p) => (p.effects ?? []).some((e) => e.type === 'slideProp' && opens.some(({ i }) => i.opens.parts.some((x) => x.prop === e.id)))) && !opens.some(({ i }) => (i.effects ?? []).some((e) => e.type === 'slideProp')));
 
   check('every puzzle belongs to a room and its trigger is in that room',
     Object.values(PUZZLES).every((p) => ROOMS[p.room] && (!p.trigger || ROOMS[p.room].interactables.some((i) => i.id === p.trigger && i.puzzle === p.id))));
@@ -88,9 +92,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
   check('every dialogue reference exists', allInter.filter((i) => i.dialogue).every((i) => DIALOGUES[i.dialogue]));
   check('all items referenced exist', allInter.every((i) => !i.uses || ITEMS[i.uses.item]) && Object.values(PUZZLES).every((p) => !p.reward?.item || ITEMS[p.reward.item]));
   check('all journal entries referenced exist', Object.values(DIALOGUES).every((d) => !d.journal || JOURNAL[d.journal]));
-  const digits = LEVEL.codeOrder.map((id) => PUZZLES[id].reward.digit);
-  check('code is 5 distinct digits: 46813', digits.join('') === '46813' && new Set(digits).size === 5);
-  check('exit keypad length matches the code', PUZZLES[LEVEL.exitPuzzle].config.length === 5);
+  check('there is no exit code and no keypad: no puzzle awards a digit', Object.values(PUZZLES).every((p) => p.reward?.digit == null && p.type !== 'keypad' && !p.exit));
   check('every mandatory puzzle has 3 free hints and 2 extra ones', Object.values(PUZZLES).filter((p) => p.type !== 'discovery').every((p) => p.hints.length === 5));
   // No hint gives the answer away: no codes, no answer options, no lists of symbols, switch states or moves
   const SYM = '(triangle|square|circle|diamond)';
@@ -113,6 +115,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     if (i.setsFlag) settable.add(i.setsFlag);
     if (i.uses) settable.add(i.uses.flag);
     for (const v of i.variants ?? []) if (v.setsFlag) settable.add(v.setsFlag);
+    if (i.scan) settable.add(i.scan.flag); // the life-sign scan (Game._runScan)
   }
   for (const id of Object.keys(PUZZLES)) settable.add(`puzzle.${id}.done`);
   for (const d of Object.values(DIALOGUES)) {
@@ -124,14 +127,15 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     settable.add(`room.${r}.exited`);
     settable.add(`room.${r}.solved`);
     if (ROOMS[r].shadow) settable.add(`shadow.${r}.seen`);
-    if (ROOMS[r].props.some((p) => p.appearsWith)) settable.add(`stay.${r}`).add(`s6.${r}.all`); // set by Game: staying, and finding all three
+    if (ROOMS[r].props.some((p) => p.appearsWith)) settable.add(`stay.${r}`).add(`s04.${r}.all`); // set by Game: staying, and finding all three
     for (const g of OBJECTIVE_SETS[r].groups) if (g.completeFlag) settable.add(g.completeFlag);
   }
-  settable.add('exit.unlocked');
-  settable.add('chapter1.left'); // walking out through the open exit
-  settable.add('s6.found'); // set by Game when the first of Subject 04's things is picked up
-  for (const r of ['reception', 'testing', 'observation']) settable.add(`room.${r}.exitOpen`); // set by Game when the corridor exit has opened
-  settable.add(LEVEL.solvedFlag);
+  for (const c of CHAPTERS) {
+    settable.add(`chapter.${c.id}.done`);
+    for (const r of c.rooms) for (const k of ['entered', 'solved', 'done']) settable.add(`room.${r.id}.${k}`).add(`stay.${r.id}`);
+  }
+  settable.add('s04.found'); // set by Game when the first of Subject 04's things is picked up
+  for (const r of roomIds) settable.add(`room.${r}.exitOpen`); // set by Game when the corridor exit has opened
   const objFlags = Object.values(OBJECTIVE_SETS).flatMap((s) => s.objectives.map((o) => o.flag));
   const missing = objFlags.filter((f) => !settable.has(f));
   check('every objective flag can be set by gameplay', missing.length === 0, missing.join());
@@ -146,18 +150,18 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
   check('dialogue conditions only use settable flags', dlgReq.every((f) => settable.has(f)));
   check('dialogue nodes all resolve', Object.values(DIALOGUES).every((d) =>
     d.entry.every((e) => d.nodes[e.node]) && Object.values(d.nodes).every((n) => (n.choices ?? []).every((c) => [].concat(c.next).every((x) => d.nodes[x])))));
-  check('both endings carry the required text and a chapter-2 teaser',
-    ENDINGS.A.lines.includes('Congratulations, Subject 07. Your performance exceeded expectations.') &&
-    ENDINGS.B.lines.includes('NOVA: Subject 07... you were not supposed to remember.') && ENDINGS.A.teaser.includes('CHAPTER 2') && ENDINGS.B.teaser.includes('CHAPTER 2'));
+  const ch1End = CHAPTERS[0].end;
+  check('Chapter 1 ends on its own chapter-complete screen, leading to Chapter 2 (the endings move to Chapter 5)', ch1End.tag === 'CHAPTER 1 COMPLETE' && ch1End.lines.some((l) => l.startsWith('NOVA:')) && /CHAPTER 2/.test(ch1End.teaser) && CHAPTERS[1].start === 'transfer');
   const novaText = JSON.stringify(DIALOGUES);
   check('required NOVA lines exist in dialogue data',
     novaText.includes('That file is not relevant to your evaluation. I recommend focusing on the task ahead.') &&
     novaText.includes('You seem to be asking questions that were not part of your original assessment.'));
+  check('NOVA never says she keeps the "first answer" any more', !/first answer|answered differently before|stays on record/i.test(novaText) && Object.values(DIALOGUES).every((d) => !d.changed));
   check('no "you are doing poorly" messages anywhere',
-    !/doing (badly|poorly)|failing|performance is (low|poor)/i.test(JSON.stringify([DIALOGUES, OBJECTIVE_SETS, PUZZLES, ENDINGS])));
+    !/doing (badly|poorly)|failing|performance is (low|poor)/i.test(JSON.stringify([DIALOGUES, OBJECTIVE_SETS, PUZZLES, CHAPTERS])));
   const opt = Object.values(JOURNAL).filter((e) => e.optional).length;
-  check('enough optional evidence exists to reach Ending B', opt >= 6, `${opt} optional entries`);
-  check('known ids (save sanitiser) include rooms and variant effects', knownIds().rooms.size === 4 && knownIds().effects.has('archive-cabinet#v'));
+  check('optional evidence exists in both chapters (kept for the endings of Chapter 5)', journalOfChapter('ch1').filter((e) => e.optional).length >= 4 && journalOfChapter('ch2').filter((e) => e.optional).length >= 4, `${opt} optional entries`);
+  check('known ids (save sanitiser) include rooms and variant effects', knownIds().rooms.size === 5 && knownIds().effects.has('maint-cabinet#v') === false && knownIds().effects.has('hidden-compartment#v'));
 }
 
 // ---------------------------------------------------------------- helpers: a world with real managers
@@ -165,25 +169,23 @@ function world(storage = new MemoryStorage()) {
   const bus = new EventBus();
   const state = new GameState(bus);
   const lives = new LivesManager({ bus, state });
-  const codes = new CodeCollectionManager({ bus, state, puzzles: PUZZLES, level: LEVEL });
   const inventory = new InventoryManager({ bus, state, items: ITEMS });
   const journal = new JournalManager({ bus, state, entries: JOURNAL });
-  const puzzles = new PuzzleManager({ bus, state, defs: PUZZLES, registry: PuzzleRegistry.withDefaults(), ctx: { codes } });
+  const puzzles = new PuzzleManager({ bus, state, defs: PUZZLES, registry: PuzzleRegistry.withDefaults(), ctx: {} });
   const progress = new RoomProgress({ bus, state, puzzles: PUZZLES, rooms: ROOMS });
   const dialog = new DialogueManager({ bus, state, dialogues: DIALOGUES, journal, stern: !!LEVEL.novaPunishes });
   const objectives = new ObjectiveManager({ bus, state, set: OBJECTIVE_SETS.reception });
-  const exit = new ExitController({ bus, state, codes, level: LEVEL, lock: ROOMS.exit.lock });
+  const exit = new ExitController();
   const save = new SaveManager({ bus, state, known: knownIds(), storage, debounceMs: 0 });
   const events = [];
   for (const e of ['room:solved', 'room:inspected', 'dialogue:choice', 'dialogue:ended', 'objective:completed']) bus.on(e, (p) => events.push([e, p]));
-  return { bus, state, lives, codes, inventory, journal, puzzles, progress, dialog, objectives, exit, save, storage, events };
+  return { bus, state, lives, inventory, journal, puzzles, progress, dialog, objectives, exit, save, storage, events };
 }
 const n = (w, name) => w.events.filter(([e]) => e === name).length;
 const SW = PUZZLES['pz.switch-grid'].config.solution;
 // One valid line for each connect-the-dots board (any line that keeps the rules is accepted)
 const DOTS = {
-  'pz.dots': ['0:0', '0:1', '1:1', '1:0', '2:0', '2:1', '2:2', '1:2', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0'],
-  'pz.power-grid': ['0:0', '1:0', '2:0', '2:1', '2:2', '1:2', '1:1', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
+  'pz.ch2-grid': ['0:0', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '2:2', '1:2', '1:1', '1:0', '2:0', '2:1', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
 };
 /** The right answer to any puzzle, straight from its data (discovery puzzles are solved by their flag instead). */
 const answer = (id) => {
@@ -206,47 +208,111 @@ const solveRoom = (w, room, skip = []) => {
   w.state.setFlag('switch.inspected');
   check('an incomplete or malformed answer is free', ['x', [1, 0], [1, 0, 1, 1, 2], null].every((a) => w.puzzles.submit('pz.switch-grid', a).status === 'partial') && w.state.lives === 5);
   check('a wrong configuration costs exactly one life', w.puzzles.submit('pz.switch-grid', [0, 0, 0, 0, 0]).status === 'wrong' && w.state.lives === 4);
-  check('the right configuration is accepted and awards 6', w.puzzles.submit('pz.switch-grid', SW).status === 'correct' && w.state.digits['pz.switch-grid'] === 6);
+  check('the right configuration is accepted', w.puzzles.submit('pz.switch-grid', SW).status === 'correct' && w.puzzles.isCompleted('pz.switch-grid'));
 }
 
 // ---------------------------------------------------------------- 3. room progress
 {
   const w = world();
   // Everything the puzzles need to be seen first
-  for (const p of Object.values(PUZZLES)) for (const f of p.requires?.flags ?? []) if (!f.startsWith('puzzle.') && !['code.complete', 'exit.powered'].includes(f)) w.state.setFlag(f);
-  check('more puzzles in every room: 3, 6, 8 and 3', ['reception', 'testing', 'observation', 'exit'].map((r) => w.progress.mandatoryFor(r).length).join() === '3,6,8,3');
+  for (const p of Object.values(PUZZLES)) for (const f of p.requires?.flags ?? []) if (!f.startsWith('puzzle.')) w.state.setFlag(f);
+  check('Chapter 1 puzzles: 2 in Reception, 6 in Testing', ['reception', 'testing'].map((r) => w.progress.mandatoryFor(r).length).join() === '2,6');
   w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
-  check('reception is not solved with one of three puzzles', !w.state.getFlag('room.reception.solved') && w.progress.progress('reception').done === 1);
-  w.state.setFlag('chip.found');
-  check('nor with two of three', !w.state.getFlag('room.reception.solved'));
+  check('reception is not solved with one of two puzzles', !w.state.getFlag('room.reception.solved') && w.progress.progress('reception').done === 1);
+  w.state.setFlag('glass.examined');
+  check('an optional look is not a puzzle', !w.state.getFlag('room.reception.solved'));
   w.puzzles.submit('pz.arrival-clock', SOL['pz.arrival-clock']);
-  check('reception is solved when all its puzzles are done', w.state.getFlag('room.reception.solved') && n(w, 'room:solved') === 1);
+  check('reception is solved when both its puzzles are done', w.state.getFlag('room.reception.solved') && n(w, 'room:solved') === 1);
   w.puzzles.submit('pz.switch-grid', SOL['pz.switch-grid']);
   w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
   check('testing needs more than switches and dials', !w.state.getFlag('room.testing.solved') && w.progress.progress('testing').done === 2);
-  check('the dials hand over the service key', w.state.inventory.includes('item.service-key'));
-  solveRoom(w, 'testing');
-  check('testing is solved once all six are done', w.state.getFlag('room.testing.solved'));
-  w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
-  check('observation needs more than the timeline', !w.state.getFlag('room.observation.solved'));
-  solveRoom(w, 'observation', ['pz.cell-release']);
-  check('seven of eight is not enough', !w.state.getFlag('room.observation.solved') && w.progress.progress('observation').done === 7);
-  w.puzzles.submit('pz.cell-release', SOL['pz.cell-release']);
-  check('observation is solved once all eight are done', w.state.getFlag('room.observation.solved') && n(w, 'room:solved') === 3);
-  check('the extra puzzles award no digits', Object.keys(w.state.digits).length === 5);
+  check('the dials hand over nothing (the service key went with the old Observation Wing)', !w.state.inventory.includes('item.service-key'));
+  solveRoom(w, 'testing', ['pz.number-series']);
+  check('five of six is not enough', !w.state.getFlag('room.testing.solved') && w.progress.progress('testing').done === 5);
+  w.puzzles.submit('pz.number-series', SOL['pz.number-series']);
+  check('testing is solved once all six are done: the way out of Chapter 1 opens', w.state.getFlag('room.testing.solved') && n(w, 'room:solved') === 2);
+  check('the Arrival Wing (Chapter 1\'s one logical room) is made of exactly these two areas', CHAPTERS[0].rooms.length === 1 && CHAPTERS[0].rooms[0].areas.join() === 'reception,testing');
   check('no life was lost on the right answers', w.state.lives === 5);
-  check('all five digits then complete the code, but the exit room is never "solved" by RoomProgress', w.state.getFlag(LEVEL.solvedFlag) && !w.state.getFlag('room.exit.solved'));
-  check('room:solved fires once per room', (w.progress.check('reception'), n(w, 'room:solved') === 3));
+  check('room:solved fires once per room', (w.progress.check('reception'), n(w, 'room:solved') === 2));
 }
 
-// ---------------------------------------------------------------- 4. interaction variants carry journal/effects
+// ---------------------------------------------------------------- 4. interaction variants, cabinets and drawers
 {
-  const cab = ROOMS.observation.interactables.find((i) => i.id === 'archive-cabinet');
+  const cab = ROOMS.transfer.interactables.find((i) => i.id === 'maint-cabinet');
   const locked = resolveContent(cab, () => false);
-  const open = resolveContent(cab, (f) => f === 'archive.unlocked');
-  check('the archive cabinet is locked until the Service Key is used', locked.extras.journal === undefined && /RESTRICTED/.test(locked.tag));
-  check('the unlocked cabinet gives the restricted memo, a flag and a world effect',
-    open.extras.journal === 'jr.restricted-memo' && open.extras.setsFlag === 'archive.opened' && open.extras.effects.length === 1);
+  const open = resolveContent(cab, (f) => f === 'puzzle.pz.ch2-cabinet.done');
+  check('the maintenance cabinet is locked until its rings are set', locked.extras.journal === undefined && /LOCKED/.test(locked.title));
+  check('the opened cabinet gives its card and a flag', open.extras.journal === 'jr.ch2-cabinet' && open.extras.setsFlag === 'ch2.cabinet.opened');
+  // The moving parts, through the real RoomManager (no renderer needed)
+  // Canvas textures are drawn with a stand-in 2D context: only the geometry matters here
+  globalThis.document ??= { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }) }) };
+  const rm = new RoomManager(new THREE.Scene(), new EventBus());
+  rm.load('transfer');
+  const door = rm.props.get('maint-cabinet-door');
+  const z0 = door.position.clone();
+  const step = (sec) => { for (let i = 0; i < sec * 60; i++) rm.update(1 / 60); };
+  rm.operate(cab.opens, true, { locked: true });
+  step(0.2);
+  const shaking = rm.partsState()['maint-cabinet-door'];
+  step(1);
+  check('a locked cabinet only rattles: it does not open, and settles back', shaking.rattling && shaking.open === 0 && door.position.distanceTo(z0) < 1e-6 && Math.abs(door.rotation.y) < 1e-6);
+  rm.operate(cab.opens, true);
+  step(0.3);
+  const half = rm.partsState()['maint-cabinet-door'].open;
+  step(1);
+  check('an unlocked cabinet door swings open on its hinge (smoothly, over a moment)', half > 0 && half < 1 && rm.partsState()['maint-cabinet-door'].open === 1 && Math.abs(Math.abs(door.rotation.y) - 1.7) < 1e-6 && door.position.x > z0.x);
+  const hinge = cab.opens.parts[0].hinge;
+  const r0 = Math.hypot(z0.x - hinge[0], z0.z - hinge[1]);
+  check('it turns around its hinge: the door keeps its distance from the hinge', Math.abs(Math.hypot(door.position.x - hinge[0], door.position.z - hinge[1]) - r0) < 1e-6);
+  check('the lock and the sticker on the door move with it', rm.partsState()['maint-cabinet-lock'].open === 1 && rm.partsState()['maint-sticker'].open === 1);
+  rm.closeAll();
+  step(1.2);
+  check('closing swings it shut, exactly back in place', rm.partsState()['maint-cabinet-door'].open === 0 && door.position.distanceTo(z0) < 1e-6 && Math.abs(door.rotation.y) < 1e-6);
+  rm.operate(cab.opens, true, { closeAfter: 1 });
+  step(0.9);
+  const stillOpen = rm.partsState()['maint-cabinet-door'].open;
+  step(1.2);
+  check('once its lock opens it swings open for a moment, then shuts by itself', stillOpen === 1 && rm.partsState()['maint-cabinet-door'].open === 0);
+  rm.load('archive');
+  const drawer = ROOMS.archive.interactables.find((i) => i.id === 'personnel-drawers');
+  const d = rm.props.get('personnel-drawer-04');
+  const d0 = d.position.clone();
+  rm.operate(drawer.opens, true);
+  step(0.8);
+  check('a drawer slides out by its distance, without turning', Math.abs(d.position.x - d0.x - 0.42) < 1e-6 && d.rotation.y === 0);
+  rm.closeAll();
+  step(0.8);
+  check('and slides back in', d.position.distanceTo(d0) < 1e-6);
+  check('loading another room forgets the moving parts of the last one', (rm.load('wing'), Object.keys(rm.partsState()).length === 0));
+  // Signs on the doors and on the cells
+  check('the wing has signs: its door, the four cells (Cell 2 names Subject 04) and the booth door', ['WING DOOR \u00B7 EXIT', 'CELL 1', 'CELL 2 \u00B7 SUBJECT 04', 'CELL 3', 'CELL 4', 'OBSERVATION BOOTH \u00B7 RESTRICTED'].every((t) => rm.signs.some((s) => s.text === t)) && rm.signs.length === 6, rm.signs.map((s) => s.text).join(' | '));
+  check('every room\'s door is labelled', Object.values(ROOMS).every((r) => r.door?.label?.length === 2 && r.door.label[0]));
+  const cellSigns = rm.signs.filter((s) => /^CELL/.test(s.text));
+  check('the cell signs hang on the glass of each cell, numbered from the door end', cellSigns.every((s) => Math.abs(s.pos[0] - 6.43) < 0.01) && cellSigns.map((s) => s.pos[2]).join() === '-4.5,-1.5,1.5,4.5');
+  // The booth: its door collider opens with the code, and the log is on a desk inside
+  const boothDoor = () => rm.colliders.find((c) => c.id === 'booth-door-panel');
+  check('the booth door blocks the way until its code is entered', boothDoor()?.enabled === true);
+  const boothFx = CH2_PUZZLES['pz.ch2-booth'].effects;
+  check('the booth code opens the door and lets the player walk in', boothFx.some((e) => e.type === 'slideProp' && e.id === 'booth-door-panel') && boothFx.some((e) => e.type === 'setCollider' && e.id === 'booth-door-panel' && e.enabled === false));
+  rm.setColliderEnabled('booth-door-panel', false);
+  check('a collider can be switched off', boothDoor().enabled === false);
+  const log = ROOMS.wing.interactables.find((i) => i.id === 'booth-log');
+  const inBooth = (x, z) => x > -9.9 && x < -6.5 && z > 1.8 && z < 5.5;
+  check('the booth log is read inside the booth, at its desk (out of reach from outside the glass)', log && inBooth(...log.pos) && log.pos[0] + log.radius < -6.6 && log.journal === 'jr.ch2-booth-log' && log.setsFlag === 'ch2.booth-log.read' && ROOMS.wing.props.some((p) => p.id === 'booth-desk' && inBooth(p.pos[0], p.pos[2])));
+  const entry = buildColliders(ROOMS.wing).filter((c) => c.id !== 'booth-door-panel' && c.box.min.y < 1 && c.box.max.y > 0.5);
+  const blocked = (x, z) => entry.some((c) => x + 0.38 > c.box.min.x && x - 0.38 < c.box.max.x && z + 0.38 > c.box.min.z && z - 0.38 < c.box.max.z);
+  check('with the door open there is room to walk in, and to stand by the desk', !blocked(-6.5, 2.4) && !blocked(-7.4, 2.4) && !blocked(...log.pos));
+  // Subject 04's hiding places open and close like the drawers
+  rm.load('transfer');
+  const stash = ROOMS.transfer.interactables.find((i) => i.id === 's04-note-14');
+  const cover = rm.props.get('s04-cover-14');
+  const c0 = cover.position.clone();
+  rm.operate(stash.opens, true);
+  step(0.8);
+  const coverOut = cover.position.distanceTo(c0);
+  rm.closeAll();
+  step(0.8);
+  check('a hiding place of Subject 04 slides open, then closes again', coverOut > 0.45 && cover.position.distanceTo(c0) < 1e-6);
 }
 
 // ---------------------------------------------------------------- 5. dialogue
@@ -263,7 +329,7 @@ const solveRoom = (w, room, skip = []) => {
   const w2 = world();
   w2.dialog.begin('dlg.testing-brief');
   w2.dialog.choose(0);
-  check('a compliant answer is recorded and is not a challenge', w2.state.narrative.choices['testing.brief'] === 'comply' && evidenceScore(w2.state.narrative).challenges === 0);
+  check('a compliant answer is recorded and is not a challenge', w2.state.narrative.choices['testing.brief'] === 'comply' && narrativeCounts(w2.state.narrative).challenges === 0);
   const w3 = world();
   w3.dialog.begin('dlg.testing-brief');
   w3.dialog.choose(0);
@@ -280,38 +346,36 @@ const solveRoom = (w, room, skip = []) => {
   check('after a reply the other answers are offered and the used one is marked', r.reaction === 'expected' && r.followUps.length === 2 && r.followUps[0].asked && !r.followUps[1].asked);
   check('a used answer cannot be picked twice', w4.dialog.choose(0) === null);
   r = w4.dialog.choose(1);
-  check('an unwanted answer gets a cold reaction and NOVA notes the contradiction', r.reaction === 'unexpected' && /first answer/.test(r.lines[0]) && r.lines.length > 1);
+  check('an unwanted answer gets its reply, and NOVA no longer says she keeps the first answer', r.reaction === 'unexpected' && !/first answer/.test(r.lines.join(' ')) && r.lines.length >= 2);
   check('trying other answers never changes the recorded one', w4.state.narrative.choices['testing.brief'] === 'comply' && n(w4, 'dialogue:choice') === 1 && n(w4, 'dialogue:ended') === 1);
   check('with every answer heard, nothing more is offered', r.followUps.length === 0);
   const again = w4.dialog.begin('dlg.testing-brief');
   check('used answers stay unavailable when the conversation is opened again', again.followUps.length === 0 && again.choices.length === 0 && w4.dialog.choose(0) === null);
   // One answer used, then the conversation is closed and reopened: it is still listed, ticked, and refused
   const w6 = world();
-  w6.dialog.begin('dlg.observation-intercom');
+  w6.dialog.begin('dlg.reception', { intro: ['Hi.'] });
   w6.dialog.choose(1);
   w6.dialog.close();
-  let re = w6.dialog.begin('dlg.observation-intercom');
+  let re = w6.dialog.begin('dlg.reception', { intro: ['Hi.'] });
   const offered = re.ended ? re.followUps : re.choices;
   check('a used answer is still listed but marked as asked, the others stay available', offered[1]?.asked === true && offered.filter((c) => !c.asked).length >= 1);
-  check('picking a used answer does nothing', w6.dialog.choose(1) === null && w6.state.getFlag('asked.dlg.observation-intercom.start.1'));
+  check('picking a used answer does nothing', w6.dialog.choose(1) === null && w6.state.getFlag('asked.dlg.reception.start.1'));
   // ...and it is remembered through a save and a load (it lives in the flags)
   w6.save.flush();
   const w7 = world(w6.storage);
   w7.state.hydrate(w7.save.load().progress);
-  re = w7.dialog.begin('dlg.observation-intercom');
+  re = w7.dialog.begin('dlg.reception', { intro: ['Hi.'] });
   check('used answers stay unavailable after save and load', (re.ended ? re.followUps : re.choices)[1]?.asked === true && w7.dialog.choose(1) === null);
 
-  // The shadow question: only after seeing it, asked once, answered kindly ("your imagination")
-  for (const [dlg, room] of [['dlg.reception', 'reception'], ['dlg.observation-intercom', 'observation']]) {
-    const ws = world();
-    const isShadow = (c) => /shadow|beds/.test(c.text);
-    check(`${room}: the shadow cannot be asked about before it is seen`, !ws.dialog.begin(dlg, { intro: ['Hi.'] }).choices.some(isShadow));
-    ws.state.setFlag(`shadow.${room}.seen`);
-    let q = ws.dialog.begin(dlg, { intro: ['Hi.'] });
-    const at = (q.ended ? q.followUps : q.choices).find(isShadow).index;
-    q = ws.dialog.choose(at);
-    check(`${room}: NOVA answers the shadow question kindly, as "imagination"`, /imagination/i.test(q.lines.join(' ')) && !['angry', 'cold', 'lie'].includes(q.mood));
-    check(`${room}: the shadow question can only be asked once`, q.followUps.find(isShadow).asked && ws.dialog.choose(at) === null);
+  // Chapter 1 has no figure in the glass, so NOVA is never asked about one there
+  check('Chapter 1 conversations have no question about a figure in the glass', !Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id]).some((d) => Object.values(d.nodes).some((n) => (n.choices ?? []).some((c) => /shadow|in the glass|shadow\./.test(c.text + JSON.stringify(c.when ?? {}))))));
+  // The first talk in the Testing Room says nothing about files being irrelevant (that comes only on a later visit)
+  {
+    const wt = world();
+    for (const j of ['jr.visitor-log', 'jr.glass-etching', 'jr.tally', 'jr.hatch']) wt.journal.add(j);
+    wt.state.setFlag('desk.log.read');
+    const first = wt.dialog.begin('dlg.testing-brief');
+    check('the first talk with NOVA in the Testing Room does not call any file irrelevant', !/not relevant|questions that were not part/i.test(first.lines.join(' ')), first.lines.join(' | '));
   }
   check('an object can supply the opening lines', world().dialog.begin('dlg.reception', { intro: ['Hi.'] }).lines.join() === 'Hi.');
 
@@ -357,9 +421,10 @@ const solveRoom = (w, room, skip = []) => {
   check('while NOVA watches, the player is held the whole time', pun.active === 'stare' && [...Array(49)].every(() => (pun.update(0.1), pun.holding)));
   check('questions about the subjects and the figure are the forbidden ones', (() => {
     const w5 = world();
-    w5.dialog.begin('dlg.observation-intercom');
-    const a = w5.dialog.choose(1);
-    return a.topic === 'subjects' && w5.dialog.choose(1) === null && w5.dialog.choose(0).topic === null;
+    w5.state.setFlag('desk.log.read');
+    w5.dialog.begin('dlg.testing-brief');
+    const a = w5.dialog.choose(2);
+    return a.topic === 'subjects' && w5.dialog.choose(2) === null && w5.dialog.choose(0).topic === null;
   })());
 
   // Vertigo and seizures: the player can hardly steer, but is not carried away in one direction
@@ -377,7 +442,7 @@ const solveRoom = (w, room, skip = []) => {
   check('other punishments leave the steering alone', Object.values(unsteadiness('slow', 3)).every((v) => v === 0));
 
   // The figure behind the glass
-  const glassProp = ROOMS.reception.props.find((p) => p.id === ROOMS.reception.shadow.glass[0]);
+  const glassProp = ROOMS.reception.props.find((p) => p.id === 'glass-partition'); // the glass is still there; Chapter 1 shows no figure in it
   const sh = new GlassShadow({ glass: glassProp });
   const run = (sec, p) => { for (let i = 0; i < sec * 60; i++) sh.update(1 / 60, p); };
   run(1, { x: 8, z: 7 });
@@ -420,10 +485,13 @@ const solveRoom = (w, room, skip = []) => {
   check('it can disappear for a while', before > 0.9 && sh.alpha === 0);
 
   // The glass panes on the walls: every room has some, and the figure is only ever in one of them
-  check('every room has glass panes on its walls', Object.values(ROOMS).every((r) => r.shadow && r.props.filter((p) => p.wall).length >= 3));
-  const panes = ROOMS.testing.shadow.glass.map((id) => new GlassShadow({ glass: ROOMS.testing.props.find((p) => p.id === id) }));
+  check('every room has glass panes on its walls', Object.values(ROOMS).every((r) => r.props.filter((p) => p.wall).length >= 3));
+  check('Chapter 1 shows no figure in the glass; every Chapter 2 room does', !ROOMS.reception.shadow && !ROOMS.testing.shadow && ['transfer', 'archive', 'wing'].every((r) => ROOMS[r].shadow));
+  // A fixed random seed: the figure's timing is random in the game, but this check must not depend on luck
+  const rng = ((x) => () => (x = (x * 16807) % 2147483647) / 2147483647)(20891);
+  const panes = ['pane-t1', 'pane-t2', 'pane-t3', 'pane-t4'].map((id) => new GlassShadow({ glass: ROOMS.testing.props.find((p) => p.id === id), random: rng }));
   const appeared = [];
-  const figs = new GlassFigures(panes, { onAppear: (p) => appeared.push(panes.indexOf(p)) });
+  const figs = new GlassFigures(panes, { random: rng, onAppear: (p) => appeared.push(panes.indexOf(p)) });
   let both = 0;
   for (let i = 0; i < 180 * 60; i++) {
     figs.update(1 / 60, { x: 0, z: 0 }, { x: 0, z: 3, yaw: 0 });
@@ -436,55 +504,42 @@ const solveRoom = (w, room, skip = []) => {
   // Subject 04 is the one in the glass, and everything left behind is theirs
   const allIts = Object.values(ROOMS).flatMap((r) => r.interactables);
   const leftBehind = [
-    ...Object.values(ITEMS).filter((i) => i.chapter2 || i.id === 'item.chip-s06').flatMap((i) => [i.name, i.type ?? '', i.description]),
-    ...allIts.filter((i) => /^s6-note|bench-chip|^vent$|file-s04|file-s06/.test(i.id)).flatMap((i) => [i.content.title, ...i.content.lines]),
-    ...['jr.chip', 'jr.vent-note', 'jr.visitor-log', 'jr.s04-file'].map((id) => JOURNAL[id]?.text ?? ''),
+    ...Object.values(ITEMS).filter((i) => i.s04).flatMap((i) => [i.name, i.type ?? '', i.description]),
+    ...allIts.filter((i) => /^s04-note|^vent$|file-s04|file-s06/.test(i.id)).flatMap((i) => [i.content.title, ...i.content.lines]),
+    ...['jr.visitor-log', 'jr.s04-file'].map((id) => JOURNAL[id]?.text ?? ''),
     ...Object.values(ROOMS).flatMap((r) => r.whispers ?? []),
-    ...Object.values(DIALOGUES['dlg.exit-final'].nodes).flatMap((n) => [...(n.lines ?? []).map((l) => (typeof l === 'string' ? l : l.text)), ...(n.choices ?? []).map((c) => c.text)]),
   ];
   const sixes = leftBehind.filter((t) => /S-06|from 06|SUBJECT 06 \u2014 (FOR|CYCLE)|Subject 06 (is|was|left|hid|knew|wrote)|\u2014 S\."/i.test(t));
-  check('everything left behind (chip, notes, items, whispers) is Subject 04\'s now', sixes.length === 0 && leftBehind.some((t) => /S-04/.test(t)) && leftBehind.some((t) => /SUBJECT 04/.test(t)), sixes.slice(0, 2).join(' | '));
-  check('Subject 06 is still on the official records (visitor log, cells, wall of names)', /SUBJECT 06/.test(JOURNAL['jr.cells'].text) && /SUBJECT 06/.test(JOURNAL['jr.visitor-log']?.text ?? JOURNAL['jr.visitor-log']));
-  // NOVA's calming words at the end of Chapter 1
-  const calm = DIALOGUES['dlg.glass-calm'];
-  const calmNodes = Object.values(calm.nodes);
+  check('everything left behind (notes, items, whispers) is Subject 04\'s now', sixes.length === 0 && leftBehind.some((t) => /S-04/.test(t)) && leftBehind.some((t) => /SUBJECT 04/.test(t)), sixes.slice(0, 2).join(' | '));
+  check('Subject 06 is still on the official records (the visitor log)', /SUBJECT 06/.test(JOURNAL['jr.visitor-log'].text));
   // Chapter 1: NOVA is kind. No punishment, and no cold, angry or evasive face anywhere in her conversations
-  check('Chapter 1 has NOVA\'s punishments switched off', LEVEL.chapter === 1 && LEVEL.novaPunishes === false);
-  const allNodes = Object.values(DIALOGUES).flatMap((d) => Object.values(d.nodes));
-  check('no conversation gives NOVA a cold, angry or lying face', allNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
-  check('NOVA never threatens in Chapter 1', !/do not ask again|stay here with them|what happened next|do not make me|enough\./i.test(JSON.stringify(DIALOGUES)));
+  check('Chapter 1 has NOVA\'s punishments switched off', CHAPTERS[0].punishes === false && LEVEL.novaPunishes === false);
+  const ch1Dialogues = Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id]);
+  const allNodes = ch1Dialogues.flatMap((d) => Object.values(d.nodes));
+  check('no Chapter 1 conversation gives NOVA a cold, angry or lying face', allNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
+  check('NOVA never threatens (Chapters 1 and 2)', !/do not ask again|stay here with them|what happened next|do not make me|enough\./i.test(JSON.stringify(DIALOGUES)));
   check('each answer has a single reply (it can only be used once)', allNodes.every((n) => (n.choices ?? []).every((c) => typeof c.next === 'string')));
-  check('the calming conversation exists, never punishes and never counts towards the ending', !!calm && calmNodes.every((n) => (n.choices ?? []).every((c) => !c.topic && !c.choice)) && calmNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
-  check('it is only reachable once the exit is open (it is no terminal\'s conversation)', !allIts.some((i) => i.dialogue === 'dlg.glass-calm'));
-  check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && ['testing', 'observation', 'exit'].every((r) => !ROOMS[r].gentle));
-  check('Subject 06 whispers from the second room on', !ROOMS.reception.whispers && ['testing', 'observation', 'exit'].every((r) => ROOMS[r].whispers.length >= 3));
-  check('three things of Subject 06 to find in each room with a one-way door', ['reception', 'testing', 'observation'].every((r) => ROOMS[r].interactables.filter((i) => i.appearsWith === `stay.${r}`).length === 3)
-    && Object.values(ITEMS).filter((i) => i.chapter2).length === 9);
+  check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && roomIds.filter((r) => r !== 'reception').every((r) => !ROOMS[r].gentle));
+  check('Subject 04 is silent in Chapter 1 and whispers only a little in Chapter 2 (two lines per room)', !ROOMS.reception.whispers && !ROOMS.testing.whispers && ['transfer', 'archive', 'wing'].every((r) => ROOMS[r].whispers.length === 2));
+  check('NOVA is kind in the Transfer Corridor (without blocking the whispers there)', ROOMS.transfer.novaKind === true && !ROOMS.transfer.gentle && !ROOMS.archive.novaKind && !ROOMS.wing.novaKind);
+  const hidden = (area) => ROOMS[area].interactables.filter((i) => /^stay\./.test(i.appearsWith ?? ''));
+  check('Chapter 1 hides nothing of Subject 04\'s, and nothing there mentions the chip or a "04" scratch', hidden('reception').length === 0 && hidden('testing').length === 0 && !/chip under|scratched a small "04"|\u2014 04"/.test(JSON.stringify([ROOMS.reception, ROOMS.testing, JOURNAL['jr.visitor-log']])));
+  check('Chapter 2 hides eight: two in the Transfer Corridor (map B2, the keycard half), three in the Archive, three in the Wing', hidden('transfer').length === 2 && hidden('archive').length === 3 && hidden('wing').length === 3);
+  const gives = (it) => [...(it.effects ?? []), ...(it.variants ?? []).flatMap((v) => v.effects ?? [])].filter((e) => e.type === 'giveItem').map((e) => e.id);
+  const placedIn = (i, ids) => ids.flatMap((id) => ROOMS[id].interactables).filter((it) => gives(it).includes(i.id)).length;
+  const s04Items = Object.values(ITEMS).filter((i) => i.s04);
+  check('every one of Subject 04\'s eight things is placed exactly once, in the chapter its data names (all Chapter 2)', s04Items.length === 8 && s04Items.every((i) => i.s04 === 'ch2') && !ITEMS['item.chip-s04'] && !ITEMS['item.s04-map-b1'] &&
+    s04Items.every((i) => placedIn(i, roomIds) === 1 && placedIn(i, CHAPTERS.find((c) => c.id === i.s04).rooms.flatMap((r) => r.areas)) === 1), s04Items.filter((i) => placedIn(i, roomIds) !== 1).map((i) => i.id).join());
+  check('map piece B3, the pocket recorder and the sealed letter moved to Chapter 2', ['item.s04-map-b3', 'item.s04-recorder', 'item.s04-letter'].every((id) => ITEMS[id].s04 === 'ch2'));
+  check('Subject 04\'s withdrawn file moved to the Records Archive', ROOMS.archive.interactables.some((i) => i.id === 'file-s04' && i.journal === 'jr.s04-file') && CH2_JOURNAL['jr.s04-file']?.optional);
 
   // Connect the dots by the rules
-  const dcfg = PUZZLES['pz.dots'].config;
-  const dsol = DOTS['pz.dots'];
-  check('the circuit accepts a line that keeps every rule', DotsPuzzle.breaks(dcfg, dsol) === null && DotsPuzzle.breaks(PUZZLES['pz.power-grid'].config, DOTS['pz.power-grid']) === null);
+  const dcfg = PUZZLES['pz.ch2-grid'].config;
+  const dsol = DOTS['pz.ch2-grid'];
+  check('the sensor grid accepts a line that keeps every rule', DotsPuzzle.breaks(dcfg, dsol) === null);
   const swap = (a, i, j) => { const b = [...a]; [b[i], b[j]] = [b[j], b[i]]; return b; };
   check('and names the rule a wrong line breaks', DotsPuzzle.breaks(dcfg, dsol.slice(0, 10)) === 'all' && DotsPuzzle.breaks(dcfg, [...dsol].reverse()) === 'start'
-    && DotsPuzzle.breaks(dcfg, swap(dsol, 1, 2)) === 'step' && DotsPuzzle.breaks({ ...dcfg, pink: [...dcfg.pink, '0:1'] }, dsol) === 'pink'
-    && DotsPuzzle.breaks(PUZZLES['pz.power-grid'].config, swap(DOTS['pz.power-grid'], 0, 0).map((k, i, a) => a[a.length - 1 - i]).reverse()) === null);
-  const allLines = (cfg) => { // every line that keeps the rules, by search
-    let n = 0;
-    const N = cfg.cols * cfg.rows;
-    const go = (line) => {
-      if (line.length === N) return void (DotsPuzzle.breaks(cfg, line) === null && n++);
-      const [c, r] = line.at(-1).split(':').map(Number);
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const k = `${c + dc}:${r + dr}`;
-        if (c + dc < 0 || r + dr < 0 || c + dc >= cfg.cols || r + dr >= cfg.rows || line.includes(k)) continue;
-        go([...line, k]);
-      }
-    };
-    go([`${cfg.start[0]}:${cfg.start[1]}`]);
-    return n;
-  };
-  check('the rules leave only one or two ways to solve each board', [dcfg, PUZZLES['pz.power-grid'].config].every((c) => { const k = allLines(c); return k >= 1 && k <= 2; }));
+    && DotsPuzzle.breaks(dcfg, swap(dsol, 1, 2)) === 'step');
 
   // Out of the glass while the power is off
   const fb = new FigureBehind();
@@ -515,6 +570,9 @@ const solveRoom = (w, room, skip = []) => {
   await wait(150);
   check('muting silences NOVA', said.length === 3);
   check('a chosen voice is used, a missing one falls back', pickVoice(synth.getVoices(), 'X David').name === 'X David' && pickVoice(synth.getVoices(), 'gone').name === 'X Zira');
+  check('NOVA speaks a little faster, at a natural pitch (not lowered like a robot)', TONES.calm.rate >= 1.3 && TONES.calm.pitch >= 1 && TONES.cold.pitch >= 0.9 && said[0].rate >= 1.2);
+  const natural = [{ name: 'Microsoft Zira - English (United States)', lang: 'en-US' }, { name: 'Google US English', lang: 'en-US' }, { name: 'Microsoft Aria Online (Natural) - English (United States)', lang: 'en-US' }];
+  check('the most natural voice is preferred over the old robotic desktop ones', /Natural/.test(pickVoice(natural).name) && pickVoice(natural.slice(0, 2)).name === 'Google US English');
   const silent = new NovaVoice({ synth: undefined, Utterance: undefined });
   silent.say('x');
   silent.converse(['x']);
@@ -539,119 +597,52 @@ const solveRoom = (w, room, skip = []) => {
   check('choosing with no conversation open does nothing', world().dialog.choose(0) === null);
 
   // NOVA's personality evolves with what the player found
-  const early = world();
-  const lines = (w_, id) => {
-    const view = w_.dialog.begin(id);
-    return view.lines.join(' | ');
-  };
-  const t0 = lines(early, 'dlg.observation-intercom');
-  const mid = world();
+  const lines = (w_, id) => w_.dialog.begin(id).lines.join(' | ');
+  // (on a later visit to the terminal: the first talk never mentions files, see above)
+  const later = (w_) => (w_.state.setFlag('dlg.testing-brief.done'), w_);
+  const t0 = lines(later(world()), 'dlg.testing-brief');
+  const mid = later(world());
   for (const j of ['jr.glass-etching', 'jr.fragment-1']) mid.journal.add(j);
-  const t1 = lines(mid, 'dlg.observation-intercom');
-  const late = world();
-  for (const j of ['jr.glass-etching', 'jr.fragment-1', 'jr.s05-notebook', 'jr.tally', 'jr.s04-file']) late.journal.add(j);
-  const t2 = lines(late, 'dlg.observation-intercom');
-  const deep = world();
-  for (const j of ['jr.glass-etching', 'jr.fragment-1', 'jr.s05-notebook', 'jr.tally', 'jr.restricted-memo']) deep.journal.add(j);
-  const t3 = lines(deep, 'dlg.observation-intercom');
+  const t1 = lines(mid, 'dlg.testing-brief');
+  const late = later(world());
+  for (const j of ['jr.glass-etching', 'jr.fragment-1', 'jr.s05-notebook']) late.journal.add(j);
+  const t2 = lines(late, 'dlg.testing-brief');
   check('NOVA is plain and helpful when the player has found nothing', !/not relevant|questions that were not part/.test(t0));
-  check('NOVA deflects once the player has found some evidence', /That file is not relevant to your evaluation\. I recommend focusing on the task ahead\./.test(t1));
-  check('NOVA notices the questions with more evidence', /You seem to be asking questions that were not part of your original assessment\./.test(t2));
-  check('NOVA reacts to restricted files', /beyond your clearance/.test(t3));
-  check('dialogue lines differ at each stage', new Set([t0, t1, t2, t3]).size === 4);
+  check('NOVA deflects once the player has found some evidence', /That file is not relevant to your evaluation\. I recommend focusing on the task ahead\./.test(t1) && !/questions that were not part/.test(t1));
+  check('NOVA notices the questions with more evidence, and stays kind', /You seem to be asking questions that were not part of your original assessment\. That is all right\./.test(t2));
+  check('dialogue lines differ at each stage', new Set([t0, t1, t2]).size === 3);
   check('evaluate() treats absent conditions as true and applies counts',
     evaluate(undefined, { getFlag: () => false, narrative: { evidence: [], restricted: [], choices: {} } }) &&
     !evaluate({ minEvidence: 1 }, { getFlag: () => false, narrative: { evidence: [], restricted: [], choices: {} } }));
 }
 
-// ---------------------------------------------------------------- 6. ending rule
+// ---------------------------------------------------------------- 6-7. a full Chapter 1 playthrough through the real managers
 {
-  const N = (evidence, restricted, challenge) => ({
-    evidence: Array.from({ length: evidence }, (_, i) => `e${i}`),
-    restricted: Array.from({ length: restricted }, (_, i) => `r${i}`),
-    choices: challenge ? { a: 'challenge' } : { a: 'comply' },
-  });
-  check('nothing found, compliant: Ending A', resolveEnding(N(0, 0, false)) === 'A');
-  check('a little evidence and a challenge is still Ending A', resolveEnding(N(2, 0, true)) === 'A');
-  check('lots of evidence but never challenging NOVA is Ending A', resolveEnding(N(8, 1, false)) === 'A');
-  check('enough evidence and one challenge is Ending B', resolveEnding(N(5, 0, true)) === 'B');
-  check('restricted files count double (3 evidence incl. 1 restricted + challenge = 4)', evidenceScore(N(3, 1, true)).score === 4 && resolveEnding(N(3, 1, true)) === 'A');
-  check('restricted file tips the balance (4 evidence incl. 1 restricted = 5)', resolveEnding(N(4, 1, true)) === 'B');
-  check('the ending is deterministic (same state, same ending, 50 times)', Array.from({ length: 50 }, () => resolveEnding(N(5, 0, true))).every((e) => e === 'B'));
-  check('rule thresholds are the documented ones', ENDING_RULES.minEvidenceScore === 5 && ENDING_RULES.minChallenges === 1 && ENDING_RULES.restrictedWeight === 2);
-}
-
-// ---------------------------------------------------------------- 7. full scripted playthrough through real managers
-function playthrough({ truthSeeker }) {
   const w = world();
   const { state: s } = w;
-  const touch = (id, flag, journal) => (flag && s.setFlag(flag), journal && w.journal.add(journal));
-  // the room's other puzzles: look at what each one needs, then solve it
-  const rest = (room, skip = []) => {
-    for (const p of Object.values(PUZZLES).filter((x) => x.room === room)) for (const fl of p.requires?.flags ?? []) if (!fl.startsWith('puzzle.') && !fl.startsWith('code.')) s.setFlag(fl);
-    solveRoom(w, room, skip);
-  };
-  // Reception
-  touch('terminal', 'terminal.read', 'jr.nova-welcome');
-  touch('pod', 'pod.inspected', 'jr.pod-label');
-  touch('desk', 'desk.log.read', 'jr.visitor-log');
-  s.setFlag('chip.found'); w.journal.add('jr.chip');
+  const touch = (flag, journal) => (s.setFlag(flag), journal && w.journal.add(journal));
+  touch('terminal.read', 'jr.nova-welcome');
+  touch('pod.inspected', 'jr.pod-label');
+  touch('desk.log.read', 'jr.visitor-log');
+  s.setFlag('clock.seen');
   w.puzzles.submit('pz.pod-sequence', SOL['pz.pod-sequence']);
-  rest('reception');
-  if (truthSeeker) { s.setFlag('glass.examined'); w.journal.add('jr.glass-etching'); }
-  // Testing
-  w.dialog.begin('dlg.testing-brief'); w.dialog.choose(truthSeeker ? 1 : 0);
-  touch('lamps', 'lamps.seen', 'jr.lamp-rack');
-  touch('switch', 'switch.inspected', 'jr.switch-panel');
-  touch('maint', 'maint.inspected', 'jr.maintenance-panel');
-  w.puzzles.submit('pz.switch-grid', SW);
-  w.puzzles.submit('pz.maintenance-dials', SOL['pz.maintenance-dials']);
-  rest('testing');
-  if (truthSeeker) { w.journal.add('jr.s05-notebook'); w.journal.add('jr.tally'); }
-  // Observation
-  touch('records', 'records.read', 'jr.records-console');
-  w.puzzles.submit('pz.timeline-order', SOL['pz.timeline-order']);
-  touch('cells', 'cells.seen', 'jr.cells');
-  touch('order clue', 'rec.processing.heard', 'jr.rec-processing');
-  rest('observation');
-  if (truthSeeker) {
-    w.journal.add('jr.s04-file'); w.journal.add('jr.s06-file');
-    // archive cabinet: needs the service key, which only the dials give
-    s.setFlag('archive.unlocked'); s.setFlag('archive.opened'); w.journal.add('jr.restricted-memo');
-    w.journal.add('jr.rec-s03');
-  }
-  // Exit
-  s.setFlag('exit.powered');
-  w.dialog.begin('dlg.exit-final'); w.dialog.choose(truthSeeker ? 1 : 0);
-  rest('exit', ['pz.exit-lock']);
-  const wrong = w.puzzles.submit('pz.exit-lock', '13864');
-  const livesAfterWrong = s.lives;
-  const right = w.puzzles.submit('pz.exit-lock', '46813');
-  return { w, wrong, right, livesAfterWrong, ending: resolveEnding(s.narrative) };
-}
-{
-  const a = playthrough({ truthSeeker: false });
-  check('compliant playthrough: every mandatory puzzle solved', Object.values(PUZZLES).filter((p) => p.mandatory !== false).every((p) => a.w.puzzles.isCompleted(p.id)));
-  check('compliant playthrough: all four room flags and the final code work', a.w.state.getFlag('room.reception.solved') && a.w.state.getFlag('room.testing.solved') && a.w.state.getFlag('room.observation.solved') && a.right.status === 'correct' && a.w.state.getFlag('exit.unlocked'));
-  check('a wrong final code costs one life and the right one is then accepted', a.wrong.status === 'wrong' && a.livesAfterWrong === 4);
-  check('the code the game expects is derived from the collected digits in the clue order', a.w.codes.expectedCode() === '46813');
-  check('compliant playthrough ends with Ending A', a.ending === 'A', JSON.stringify(evidenceScore(a.w.state.narrative)));
-  const b = playthrough({ truthSeeker: true });
-  check('truth-seeking playthrough ends with Ending B', b.ending === 'B', JSON.stringify(evidenceScore(b.w.state.narrative)));
-  check('truth-seeking playthrough solves the same mandatory puzzles', b.right.status === 'correct');
-  check('Ending B used real evidence, a restricted file and a challenge',
-    b.w.state.narrative.restricted.length === 1 && b.w.state.narrative.evidence.length >= 6 && Object.values(b.w.state.narrative.choices).includes('challenge'));
-
-  // The ending and the choices survive a save/load
-  b.w.state.ending = b.ending;
-  b.w.save.flush();
-  const r = world(b.w.storage);
-  const res = r.save.load();
-  r.state.hydrate(res.progress);
-  check('ending, choices, evidence and room flags persist in the save', r.state.ending === 'B' && r.state.narrative.choices['final'] === 'challenge' && r.state.narrative.restricted.length === 1 && r.state.getFlag('room.testing.solved'));
-  check('a reloaded narrative still resolves to the same ending', resolveEnding(r.state.narrative) === 'B');
-  check('an invalid ending in a modified save is dropped', sanitizeProgress({ room: 'exit', ending: 'Z' }, knownIds()).ending === null && sanitizeProgress({ room: 'exit', ending: 'A' }, knownIds()).ending === 'A');
-  check('a save in a later room loads in that room', sanitizeProgress({ room: 'observation' }, knownIds()).room === 'observation');
+  w.puzzles.submit('pz.arrival-clock', SOL['pz.arrival-clock']);
+  w.dialog.begin('dlg.testing-brief'); w.dialog.choose(1);
+  for (const f of ['lamps.seen', 'switch.inspected', 'maint.inspected', 'tally.seen', 'station.viewed']) s.setFlag(f);
+  const lives = s.lives;
+  w.puzzles.submit('pz.days-lock', '000');
+  solveRoom(w, 'testing');
+  check('Chapter 1: every puzzle solved, both rooms solved, the Arrival Wing solved', Object.values(PUZZLES).filter((p) => ['reception', 'testing'].includes(p.room)).every((p) => w.puzzles.isCompleted(p.id)) &&
+    s.getFlag('room.reception.solved') && s.getFlag('room.testing.solved'));
+  check('a wrong answer on the way costs one life, nothing more', s.lives === lives - 1);
+  check('Chapter 1 gives nothing of Subject 04\'s', !s.inventory.some((i) => ITEMS[i]?.s04));
+  s.setFlag('chapter.ch1.done');
+  w.save.flush();
+  const r = world(w.storage);
+  r.state.hydrate(r.save.load().progress);
+  check('the finished chapter, the choices and the journal persist in the save', r.state.getFlag('chapter.ch1.done') && r.state.narrative.choices['testing.brief'] === 'challenge' && r.state.journal.includes('jr.visitor-log') && r.state.getFlag('room.testing.solved'));
+  check('a saved ending from an older build is dropped (the endings come with Chapter 5)', sanitizeProgress({ room: 'testing', ending: 'A' }, knownIds()).ending === null);
+  check('a save in a removed room is refused unless it is migrated first', sanitizeProgress({ room: 'observation' }, knownIds()) === null || sanitizeProgress({ room: 'observation' }, knownIds())?.room !== 'observation');
 }
 
 // ---------------------------------------------------------------- 8. objectives switch per room
@@ -685,49 +676,202 @@ function playthrough({ truthSeeker }) {
   // no other puzzle forgives anything
   const others = Object.values(PUZZLES).filter((p) => p.forgiveFirstWrong).map((p) => p.id);
   check('only the opening puzzle forgives a first wrong answer', others.length === 1 && others[0] === 'pz.pod-sequence');
-  // exit chamber reminder: present, but never reveals the order
-  const lock = ROOMS.exit.interactables.find((i) => i.id === 'exit-lock');
-  const text = JSON.stringify([lock.content, ...lock.variants.map((v) => v.content)]);
-  check('exit lock shows a processing-order reminder', /processing order|order of processing/i.test(text));
-  check('the reminder does not reveal the code or the order', !/46813/.test(text) && !/admission.*calibration/i.test(text));
 }
 
-// ---------------------------------------------------------------- free questions to NOVA, Subject 04's hiding places
+// ---------------------------------------------------------------- Subject 04's hiding places, directions, Chapter 1 difficulty
 {
-  const chat = new NovaChat();
-  const ctx = { room: 'testing', roomName: 'TESTING ROOM', task: 'Open the supply locker by the entrance', coins: 2, freeLeft: 1 };
-  const ask = (q, c = ctx) => chat.reply(q, c);
-  check('a free question gets an answer', ask('Hello NOVA?').lines.length > 0);
-  check('asking for help names the next task, nothing more', ask('I am stuck, what should I do?').lines.join(' ').includes('Open the supply locker by the entrance'));
-  check('with every task done she says so', ask('help', { ...ctx, task: null }).lines.join(' ').includes('everything this room asks'));
-  check('asking for the answer is refused kindly', ask('tell me the code').topic === 'answer' && /cannot give you answers/.test(ask('what is the answer', ctx).lines.join(' ') + chat.reply('solution', ctx).lines.join(' ')));
-  check('she knows the coin balance and the free hints left', /2 Genesis coins/.test(ask('how many coins do I have').lines.join(' ')) && /1 free hint/.test(chat.reply('coins', ctx).lines.join(' ')));
-  check('questions about the glass and Subject 04 are met with reassurance', ask('who is the woman in the glass').topic === 'figure' && ask('where is subject 04').topic === 'subject04');
-  check('a question she does not understand still gets a kind answer', ask('purple elephants dancing').topic === 'fallback' && ask('qwerty').lines.length > 0);
-  check('asking the same thing twice does not repeat word for word', (() => { const c = new NovaChat(); return c.reply('who are you').lines.join() !== c.reply('who are you').lines.join(); })());
-  check('an empty question is ignored', ask('   ') === null && ask('?!') === null);
-  check('a very long question is cut, not rejected', !!ask('help '.repeat(100)) && MAX_QUESTION === 140);
-  // She never gives a solution away: no reply contains any puzzle answer
-  const solutions = Object.values(PUZZLES).map((p) => p.config?.solution).filter((x) => typeof x === 'string' && x.length >= 3);
-  const probe = ['what is the code', 'help', 'answer please', 'who are you', 'where am i', 'subject 04', 'others', 'I am scared', 'thanks', 'you idiot', 'hi', 'leave', 'memory', 'trust you?', 'coins', 'xyz'];
-  const said = [];
-  for (let i = 0; i < 3; i++) for (const q of probe) said.push(...ask(q).lines);
-  check('no free answer contains a puzzle solution', solutions.every((sol) => !said.some((l) => l.includes(sol))), solutions.join());
-  check('no free answer is cold or threatening', !said.some((l) => /not your concern|do not ask|punish|stop looking/i.test(l)));
-  check('every topic has at least one answer', TOPICS.every((t) => (typeof t.lines === 'function' ? t.lines(ctx) : t.lines).every((x) => x.length > 0)));
-
   // Subject 04's things are hidden in special places, not lying on the floor
-  const covers = Object.values(ROOMS).flatMap((r) => r.props.filter((p) => /^s6-cover-/.test(p.id)));
-  const stash = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => /^s6-note-/.test(i.id)));
-  check('each of the nine things has its own hiding place', covers.length === 9 && stash.length === 9);
+  const covers = Object.values(ROOMS).flatMap((r) => r.props.filter((p) => /^s04-cover-/.test(p.id)));
+  const stash = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => /^s04-note-/.test(i.id)));
+  const inCh = (r, ch) => chapterOf(r).id === ch;
+  const coversIn = (ch) => Object.values(ROOMS).filter((r) => inCh(r.id, ch)).flatMap((r) => r.props.filter((p) => /^s04-cover-/.test(p.id)));
+  check('Chapter 1 has no hiding places, Chapter 2 eight, each its own', coversIn('ch1').length === 0 && coversIn('ch2').length === 8 && stash.length === 8 && new Set(stash.map((i) => i.id)).size === 8);
   check('most are hidden in walls or behind furniture (at most one under a floor tile)', covers.filter((p) => p.pos[1] < 0.1).length <= 1);
-  check('opening a hiding place moves its cover, then gives the item', stash.every((i) => i.effects[0].type === 'slideProp' && /^s6-cover-/.test(i.effects[0].id) && i.effects.some((e) => e.type === 'giveItem')));
+  check('a hiding place opens and closes like a drawer (its cover is animated), and gives the item once', stash.every((i) => i.opens?.parts.length === 1 && /^s04-cover-/.test(i.opens.parts[0].prop) && i.opens.parts[0].slide && !i.effects.some((e) => e.type === 'slideProp' || e.type === 'disable') && i.effects.some((e) => e.type === 'giveItem')));
+  check('opened again, it is empty', stash.every((i) => i.variants?.[0]?.requires?.[0] === i.setsFlag && /empty/i.test(i.variants[0].content.lines.join(' '))));
   check('the hiding places only open once the player chose to stay', stash.every((i) => /^stay\./.test(i.appearsWith) && i.hidden));
   check('each hiding place says how the item was found', stash.every((i) => /behind|inside|underneath|drops out|wedged|taped|hollow|rolled/i.test(i.content.lines[0])));
   check('prompts describe the special place, not "Pick up"', stash.every((i) => i.prompt !== 'Pick up'));
   // Directions: no compass words left in anything the player reads
   const readable = JSON.stringify([OBJECTIVE_SETS, PUZZLES, JOURNAL, DIALOGUES, ITEMS, Object.values(ROOMS).map((r) => [r.whispers, r.interactables.map((i) => [i.label, i.prompt, i.content, i.variants])])]);
   check('no north / south / east / west in player-facing text', !/\b(north|south|east|west)(ern)?\b|north-|south-/i.test(readable), (readable.match(/.{30}\b(north|south|east|west)\b.{30}/i) ?? [''])[0]);
+  // Difficulty rises by chapter: Chapter 1 very easy, Chapter 2 easy rising to a little medium, 3-5 planned
+  check('each chapter records its difficulty: very easy, easy to a little medium, medium, medium to hard, hard', CHAPTERS.map((c) => c.difficulty).join() === 'very easy,easy, rising to a little medium,medium,medium to hard,hard');
+  const len = (P, id) => P[id].config.sequence?.length ?? P[id].config.options?.length ?? P[id].config.cards?.length;
+  check('Chapter 1 sequences are three symbols, shown slowly', ['pz.pod-sequence', 'pz.memory-station'].every((id) => len(PUZZLES, id) === 3 && len(PUZZLES, id) < len(CH1_FULL, id) && PUZZLES[id].config.stepMs.standard > CH1_FULL[id].config.stepMs.standard));
+  check('Chapter 1\'s question has three options and its pattern is 3 x 3', len(PUZZLES, 'pz.number-series') === 3 && PUZZLES['pz.station-pattern'].config.solution.length === 3 && PUZZLES['pz.station-pattern'].config.solution.every((r) => r.length === 3));
+  const mirrored = ROOMS.testing.interactables.find((i) => i.id === 'station-monitor').content.lines.slice(1).map((l) => l.split(' ').map((c) => (c === '\u25A0' ? 1 : 0)).reverse());
+  check('the station monitor shows exactly the table pattern, mirrored (and the journal copy matches)', JSON.stringify(mirrored) === JSON.stringify(PUZZLES['pz.station-pattern'].config.solution) && JOURNAL['jr.station-pattern'].text.includes(ROOMS.testing.interactables.find((i) => i.id === 'station-monitor').content.lines.slice(1).join('\n')));
+  check('every easier change names a real puzzle, and the eased answers are still valid', Object.keys(CHAPTER1_EASIER).every((id) => CH1_FULL[id]) && PUZZLES['pz.number-series'].config.answer < PUZZLES['pz.number-series'].config.options.length);
+  check('method notes are shown to everyone in Chapter 1', ['pz.pod-sequence', 'pz.memory-station', 'pz.switch-grid', 'pz.station-pattern', 'pz.maintenance-dials', 'pz.days-lock', 'pz.arrival-clock'].every((id) => PUZZLES[id].config.note?.standard));
+  const ch2In = (room) => Object.values(CH2_PUZZLES).filter((p) => p.room === room && p.type !== 'discovery');
+  const noted = (room) => ch2In(room).filter((p) => p.config?.note?.standard).length / ch2In(room).length;
+  check('Chapter 2 gets harder room by room: method notes on every puzzle in Room 1, some in Room 2, none in Room 3', noted('transfer') === 1 && noted('archive') > 0 && noted('archive') < 1 && noted('wing') === 0, ['transfer', 'archive', 'wing'].map((r) => noted(r).toFixed(2)).join('/'));
+  const seq = (room) => Object.values(CH2_PUZZLES).find((p) => p.room === room && p.type === 'sequence').config;
+  check('Chapter 2 sequences: short and slow in Room 1, longer and quicker in Room 3 (still slower than full speed)', seq('transfer').sequence.length === 4 && seq('wing').sequence.length === 6 && seq('transfer').stepMs.standard > seq('wing').stepMs.standard && seq('wing').stepMs.standard > 650);
+}
+
+// ---------------------------------------------------------------- Subject 04: the story audit and the save migration
+{
+  // Subject 04 was WITHDRAWN (recall of a prior cycle); no record anywhere says they were released or left
+  const records = JSON.stringify([JOURNAL, ITEMS, Object.values(ROOMS).map((r) => r.interactables.map((i) => [i.content, i.variants]))]);
+  check('no record releases Subject 04', !/SUBJECT 04[^\n"]{0,40}RELEASED/i.test(records) && !/Subject 04[^."]{0,40}(was released|left the (facility|building|programme))/i.test(records));
+  check('the visitor log marks Subject 04 withdrawn, with no exit logged', /SUBJECT 04 \u2014 IN 08:35 \u2014 WITHDRAWN \(no exit logged\)/.test(JSON.stringify(JOURNAL)));
+  check('the file says why: repeated recall of a prior cycle, and no record of leaving', /WITHDRAWN/.test(JOURNAL['jr.s04-file'].text) && /recall of a prior cycle/.test(JOURNAL['jr.s04-file'].text) && /no rec/i.test(JOURNAL['jr.s04-file'].text));
+  check('NOVA never claims Subject 04 left', !/Subject 04 (left|finished|went home|was released)/i.test(JSON.stringify(DIALOGUES)));
+  const ids = JSON.stringify([Object.keys(ITEMS), Object.values(ROOMS).map((r) => [r.props.map((p) => p.id), r.interactables.map((i) => [i.id, i.setsFlag, i.appearsWith, i.effects])]), OBJECTIVE_SETS]);
+  check('no id of the shadow\'s things still points at Subject 06', !/item\.chip-s06|item\.s6-|"s6\.|s6-note|s6-cover|obj\.s6\./.test(ids));
+  // Save version 2 renames the old ids: an old save keeps its items, flags and opened hiding places
+  check('saves are now version 5', SAVE_VERSION === 5);
+  const v1 = {
+    version: 1,
+    progress: { room: 'testing', flags: { 's6.note.1': true, 's6.reception.all': true, 's6.found': true, 's06.read': true, 'stay.reception': true }, inventory: ['item.chip-s06', 'item.s6-photo'], usedItems: ['item.chip-s06'], effects: ['s6-note-1', 'bench-chip'] },
+    checkpoint: { room: 'testing', flags: { 's6.note.2': true }, inventory: ['item.s6-map-b1'], effects: ['s6-note-2'] },
+  };
+  const up = migrate(JSON.parse(JSON.stringify(v1)));
+  check('version 1 -> 2 renames items, flags and effects (and v5 then drops the chip, gone from Chapter 1)', up.version === 5 && up.progress.inventory.join() === 'item.s04-photo' && up.progress.usedItems.join() === '' &&
+    up.progress.flags['s04.note.1'] && up.progress.flags['s04.reception.all'] && up.progress.flags['s04.found'] && up.progress.effects.join() === 's04-note-1,bench-chip');
+  check('Subject 06\'s own flag and unrelated flags are left alone', up.progress.flags['s06.read'] && up.progress.flags['stay.reception'] && !Object.keys(up.progress.flags).some((k) => k.startsWith('s6.')));
+  check('the checkpoint is migrated too', up.checkpoint.flags['s04.note.2'] && up.checkpoint.inventory.length === 0 && up.checkpoint.effects[0] === 's04-note-2');
+  const st = new MemoryStorage();
+  st.setItem(SAVE_KEY, JSON.stringify(v1));
+  const wm = world(st);
+  const res = wm.save.load();
+  check('an old save loads through the migration without losing valid progress', res.ok && !res.progress.inventory.includes('item.chip-s04') && res.progress.inventory.includes('item.s04-photo') && res.progress.flags['s04.note.1'] && !res.progress.effects.includes('s04-note-1') /* that hiding place is not in Chapter 1 any more: only its open-state goes, the item stays */);
+  check('a save from a newer version is refused, not guessed', migrate({ version: 6, progress: {} }) === null);
+  // Version 2 -> 3: Chapter 1 as two logical rooms
+  const v2 = { version: 2, progress: { room: 'observation', flags: { 'stay.reception': true, 'room.testing.exited': true, 'room.reception.exited': true, 'room.reception.solved': true }, inventory: ['item.s04-photo'] }, checkpoint: { room: 'observation', flags: {} } };
+  const up3 = migrate(JSON.parse(JSON.stringify(v2)));
+  check('version 2 -> 3: staying in an area counts for its logical room', up3.version === 5 && up3.progress.flags['stay.ch1.r1'] && up3.progress.flags['stay.reception'] && !up3.progress.flags['stay.ch1.r2']);
+  check('version 2 -> 3: rooms already entered or left are marked', up3.progress.flags['room.ch1.r1.entered'] && up3.progress.flags['room.ch1.r2.entered'] && up3.progress.flags['room.ch1.r1.done'] && up3.progress.flags['room.observation.arrived'] && up3.checkpoint.flags['room.ch1.r2.entered']);
+  check('version 2 -> 3 keeps a Chapter 2 item already found (no valid progress is lost)', up3.progress.inventory.includes('item.s04-photo') && (() => { const st3 = new MemoryStorage(); st3.setItem(SAVE_KEY, JSON.stringify(v2)); const r3 = world(st3).save.load(); return r3.ok && r3.progress.inventory.includes('item.s04-photo') && r3.progress.flags['stay.ch1.r1']; })());
+  // Version 3 -> 4: Chapter 1 is only the Arrival Wing; the Observation Wing, the Exit Chamber, the code and the endings are gone
+  const v3 = (room, extra = {}) => ({ version: 3, progress: { room, lives: 3, flags: { 'room.reception.solved': true, 'room.testing.solved': true, 'room.testing.exited': true, 's04.note.7': true, ...extra.flags }, inventory: ['item.s04-map-b3', 'item.service-key'], journal: ['jr.visitor-log', 'jr.s04-file', 'jr.cells'], digits: { 'pz.pod-sequence': 4 }, ending: extra.ending ?? null, position: { x: 1, z: 2 } }, checkpoint: { room, flags: {} } });
+  const up4 = migrate(JSON.parse(JSON.stringify(v3('observation'))));
+  check('version 3 -> 4: a save in the removed Observation Wing stands at the end of Chapter 1, in the Testing Room', up4.version === 5 && up4.progress.room === 'testing' && up4.progress.position === null && up4.progress.flags['chapter.ch1.done'] && up4.progress.flags['room.testing.exitOpen'] && up4.checkpoint.room === 'testing');
+  check('version 3 -> 4: the digits and the ending are dropped', !('digits' in up4.progress) && up4.progress.ending === null);
+  const st4 = new MemoryStorage();
+  st4.setItem(SAVE_KEY, JSON.stringify(v3('exit', { ending: 'B' })));
+  const r4 = world(st4).save.load();
+  check('version 3 -> 4: a save in the Exit Chamber loads, keeping what it found (removed items and entries are dropped)', r4.ok && r4.progress.room === 'testing' && r4.progress.flags['chapter.ch1.done'] && r4.progress.inventory.join() === 'item.s04-map-b3' &&
+    r4.progress.journal.join() === 'jr.visitor-log,jr.s04-file' && r4.progress.flags['s04.note.7'] && r4.progress.lives === 3);
+  const mid4 = migrate(JSON.parse(JSON.stringify({ version: 3, progress: { room: 'testing', flags: { 'room.reception.solved': true } } })));
+  check('version 3 -> 4: a save still inside the Arrival Wing is left where it was', mid4.progress.room === 'testing' && !mid4.progress.flags['chapter.ch1.done'] && !mid4.progress.flags['room.testing.solved']);
+  const ch2save = migrate(JSON.parse(JSON.stringify({ version: 3, progress: { room: 'archive', flags: { 'chapter.ch1.done': true, 'room.transfer.solved': true } } })));
+  check('version 3 -> 4: a Chapter 2 save stays in Chapter 2', ch2save.progress.room === 'archive' && ch2save.progress.flags['room.transfer.solved']);
+  // Version 4 -> 5: Subject 04 left nothing in Chapter 1; the chip and map piece B1 go, the keycard half stays
+  const v4 = { version: 4, progress: { room: 'transfer', lives: 4, flags: { 'chapter.ch1.done': true, 'chip.found': true }, inventory: ['item.chip-s04', 'item.s04-map-b1', 'item.s04-keycard-half'], usedItems: ['item.chip-s04'], journal: ['jr.visitor-log'] }, checkpoint: { room: 'transfer', inventory: ['item.s04-map-b1'] } };
+  const up5 = migrate(JSON.parse(JSON.stringify(v4)));
+  check('version 4 -> 5: the chip and map piece B1 leave the inventory, the keycard half stays', up5.version === 5 && up5.progress.inventory.join() === 'item.s04-keycard-half' && up5.progress.usedItems.length === 0 && up5.checkpoint.inventory.length === 0 && up5.progress.room === 'transfer' && up5.progress.flags['chapter.ch1.done']);
+  const st5 = new MemoryStorage();
+  st5.setItem(SAVE_KEY, JSON.stringify(v4));
+  const r5 = world(st5).save.load();
+  check('version 4 -> 5: such a save loads in Chapter 2 with its keycard half', r5.ok && r5.progress.room === 'transfer' && r5.progress.inventory.join() === 'item.s04-keycard-half' && r5.progress.lives === 4);
+  // The five-chapter structure
+  check('the game has exactly five chapters, with the planned number of rooms', CHAPTERS.length === 5 && CHAPTERS.map((c) => c.rooms.length || c.planned).join() === '1,3,5,7,1');
+  check('Chapter 1 is one logical room, the Arrival Wing: Reception + Testing', CHAPTERS[0].rooms.map((r) => `${r.name}=${r.areas.join('+')}`).join() === 'ARRIVAL WING=reception+testing' && CHAPTERS[0].start === 'reception');
+  check('areas of one room are joined both ways; rooms are joined one way', sameRoom('reception', 'testing') && !sameRoom('testing', 'transfer'));
+  const backs = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => i.back).map((i) => [r.id, i.back]));
+  check('the later area of the Arrival Wing has a way back to the earlier one, and nowhere else', backs.map((b) => b.join('>')).join() === 'testing>reception');
+  check('every chapter that is built has a chapter-complete screen', CHAPTERS.filter((c) => c.rooms.length).every((c) => c.end?.tag && c.end.lines.length && c.end.teaser && ROOMS[c.start]));
+}
+
+// ---------------------------------------------------------------- 8. Chapter 2: THE FORGOTTEN SUBJECT
+{
+  const ch2 = CHAPTERS[1];
+  const AREAS = ['transfer', 'archive', 'wing'];
+  check('Chapter 2 has exactly three logical rooms, one area each, in play order', ch2.rooms.length === 3 && ch2.rooms.map((r) => r.areas.join('+')).join() === AREAS.join() && ch2.start === 'transfer');
+  check('its rooms lead one to the next and the last leads out of the chapter', ROOMS.transfer.next === 'archive' && ROOMS.archive.next === 'wing' && ROOMS.wing.next === null && !!ROOMS.wing.corridor.exit);
+  check('every door between them is one way (no walking back), each room has its own checkpoint', AREAS.every((a) => placeOf(a).first && placeOf(a).last) && !AREAS.some((a, i) => AREAS.some((b, k) => k !== i && sameRoom(a, b))) &&
+    AREAS.every((a) => !ROOMS[a].interactables.some((i) => i.back)));
+  check('NOVA in Chapter 2: evasive, and still no punishments', ch2.nova === 'evasive' && ch2.punishes === false && CHAPTERS[0].nova === 'kind' && CHAPTERS[0].punishes === false);
+  check('every Chapter 2 puzzle lives in a Chapter 2 room', Object.values(CH2_PUZZLES).every((p) => AREAS.includes(p.room)));
+  const mand = (room) => Object.values(CH2_PUZZLES).filter((p) => p.room === room && p.mandatory !== false);
+  check('each room has at least four mandatory puzzles', AREAS.every((a) => mand(a).length >= 4), AREAS.map((a) => mand(a).length).join('/'));
+  // More complex than Chapter 1: longer sequences, more cards, a board with only two ways, more sources
+  const seqLen = (P) => Math.max(...Object.values(P).filter((p) => p.type === 'sequence').map((p) => p.config.sequence.length));
+  const ch1Puzzles = Object.fromEntries(Object.entries(PUZZLES).filter(([id]) => !CH2_PUZZLES[id]));
+  check('Chapter 2 sequences are longer than Chapter 1\'s', seqLen(CH2_PUZZLES) > seqLen(ch1Puzzles));
+  check('Chapter 2 orders have five cards', Object.values(CH2_PUZZLES).filter((p) => p.type === 'order').every((p) => p.config.cards.length === 5));
+  const grid = CH2_PUZZLES['pz.ch2-grid'].config;
+  const lines2 = (() => { let n = 0; const N = grid.cols * grid.rows; const go = (line) => { if (line.length === N) return void (DotsPuzzle.breaks(grid, line) === null && n++); const [c, r] = line.at(-1).split(':').map(Number); for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${c + dc}:${r + dr}`; if (c + dc < 0 || r + dr < 0 || c + dc >= grid.cols || r + dr >= grid.rows || line.includes(k)) continue; go([...line, k]); } }; go([`${grid.start[0]}:${grid.start[1]}`]); return n; })();
+  check('the sensor grid has pink dots AND numbered dots, and only one or two ways to finish', grid.pink.length === 6 && grid.numbers.length === 2 && lines2 >= 1 && lines2 <= 2 && DotsPuzzle.breaks(grid, DOTS['pz.ch2-grid']) === null, `${lines2} ways`);
+  // Information from a previous room
+  check('the archive search needs the transfer reference filed in the Transfer Corridor', CH2_PUZZLES['pz.ch2-archive-search'].config.solution === '0447' && /TR-0447/.test(CH2_JOURNAL['jr.ch2-transfer-filed'].text) && CH2_PUZZLES['pz.ch2-transfer-log'].room === 'transfer' && CH2_PUZZLES['pz.ch2-transfer-log'].reward.journal === 'jr.ch2-transfer-filed');
+  check('the booth code needs the cycle count worked out in the Records Archive', CH2_PUZZLES['pz.ch2-booth'].config.solution === '0403' && CH2_PUZZLES['pz.ch2-cycles'].config.options[CH2_PUZZLES['pz.ch2-cycles'].config.answer] === 'THREE');
+  check('the transfer log puts its times from three sources together', ['06:10', '23:41', '23:58'].every((t) => CH2_JOURNAL['jr.ch2-transfer'].text.includes(t)) && /06:45/.test(CH2_JOURNAL['jr.ch2-cabinet'].text) && /07:20/.test(CH2_JOURNAL['jr.ch2-gate'].text));
+  check('the cycle audit compares sources that disagree', /Cycles completed: 1/.test(CH2_JOURNAL['jr.ch2-personnel'].text) && /CYCLE 3/.test(CH2_JOURNAL['jr.ch2-photos'].text) && /CYCLE 3/.test(CH2_JOURNAL['jr.ch2-cycle-reports'].text) &&
+    CH2_PUZZLES['pz.ch2-cycles'].requires.flags.includes('ch2.photos.seen') && CH2_PUZZLES['pz.ch2-cycles'].requires.flags.includes('ch2.personnel.read'));
+  // The optional restricted document
+  const restricted = Object.values(CH2_JOURNAL).filter((e) => e.restricted);
+  check('one optional restricted document, behind an optional lock', restricted.length === 1 && restricted[0].optional && CH2_PUZZLES['pz.ch2-restricted'].mandatory === false && CH2_PUZZLES['pz.ch2-restricted'].reward.journal === restricted[0].id);
+  check('its code comes from Subject 04\'s optional hidden clue in Room 1 (and the day on the record)', /day they wrote me out/.test(CH2_JOURNAL['jr.ch2-grate-note'].text) && CH2_JOURNAL['jr.ch2-grate-note'].optional &&
+    ROOMS.transfer.interactables.find((i) => i.id === 'grate-note').hidden && !ROOMS.transfer.interactables.find((i) => i.id === 'grate-note').appearsWith && /day 112/.test(CH2_JOURNAL['jr.ch2-personnel'].text) && CH2_PUZZLES['pz.ch2-restricted'].config.solution === '112');
+  // Discoveries required by the plan
+  const all2 = JSON.stringify([CH2_JOURNAL, ROOMS.transfer, ROOMS.archive, ROOMS.wing]);
+  check('Room 1: a transfer log with status WITHDRAWN and an empty destination, and a note that it was removed on purpose', /STATUS: WITHDRAWN/.test(CH2_JOURNAL['jr.ch2-transfer-filed'].text) && /DESTINATION: \[blank\]/.test(CH2_JOURNAL['jr.ch2-transfer-filed'].text) && /on purpose/.test(CH2_JOURNAL['jr.ch2-cabinet'].text));
+  check('Room 2: repeated cycles, a recording of recall, records changed after they were written', /CYCLE 3: subject describes cycle 2/.test(CH2_JOURNAL['jr.ch2-cycle-reports'].text) && /I have been in this room before/.test(CH2_JOURNAL['jr.ch2-tape'].text) && /S04  01 \/ 140/.test(CH2_JOURNAL['jr.ch2-servers'].text));
+  check('Room 3: Subject 04 present after the official withdrawal, a voice that knows Subject 07', /Day 126: Subject 04 present/.test(CH2_JOURNAL['jr.ch2-booth-log'].text) && /withdrawn on day 112/.test(CH2_JOURNAL['jr.ch2-booth-log'].text) && /seven\. You always stop at this window/.test(CH2_JOURNAL['jr.ch2-voice'].text));
+  const scan = ROOMS.wing.interactables.find((i) => i.scan)?.scan;
+  check('the chapter ends with PRESENCE DETECTED, then NO ACTIVE SUBJECTS, then NOVA', !!scan && /SUBJECT 04 \u2014 PRESENCE DETECTED/.test(scan.steps[1].lines[0]) && /NO ACTIVE SUBJECTS DETECTED/.test(scan.steps[2].lines[0]) &&
+    scan.steps[3].nova === 'Your evaluation is becoming increasingly irregular, Subject 07. We will continue.' && scan.steps.every((st, i) => i === 0 || st.at > scan.steps[i - 1].at));
+  check('the scan is the last mandatory task of the wing (it needs the other four)', CH2_PUZZLES['pz.ch2-presence'].completesOnFlag === scan.flag && mand('wing').filter((p) => p.id !== 'pz.ch2-presence').every((p) => scan.requires.includes(`puzzle.${p.id}.done`)));
+  // NOVA
+  const ch2Text = JSON.stringify(CH2_DIALOGUES);
+  check('NOVA\'s Chapter 2 lines from the plan are there', ch2Text.includes('Subject 04 is no longer part of this evaluation. I recommend focusing on your assigned objectives.') && ch2Text.includes('These records are incomplete. Their contents should not be interpreted without the appropriate research context.'));
+  const ch2Nodes = Object.values(CH2_DIALOGUES).flatMap((d) => Object.values(d.nodes));
+  check('NOVA is evasive, never angry: cold and evasive faces only', ch2Nodes.some((n) => n.mood === 'cold') && ch2Nodes.some((n) => n.mood === 'lie') && ch2Nodes.every((n) => n.mood !== 'angry'));
+  const gated = Object.values(CH2_DIALOGUES).flatMap((d) => d.nodes.start.choices.filter((c) => c.when?.requires?.length));
+  check('NOVA reacts to evidence: questions appear once it is found, and found evidence makes her speak', gated.length >= 9 && Object.values(CH2_JOURNAL).filter((e) => e.nova).length >= 5);
+  check('NOVA denies any link between Subject 04 and the figure', /no connection between a withdrawn subject and a reflection/.test(ch2Text));
+  check('NOVA never names a release or a destination for Subject 04', !/Subject 04 (was|has been) (released|transferred to)|released Subject 04/i.test(ch2Text));
+  // Subject 04 and the figure
+  check('the figure is in every room, only now and then (Chapter 3 brings more), and clearer in the Observation Wing', AREAS.every((a) => ROOMS[a].shadow?.absence?.[0] >= 14) && ROOMS.wing.shadow.faded > FADED && ROOMS.wing.shadow.faded <= 0.6);
+  check('it appears where nobody can stand: sealed rooms, the locked server cage, the locked booth, the empty cells', ['win-w1', 'win-w3'].every((g) => ROOMS.transfer.shadow.glass.includes(g)) && ROOMS.archive.shadow.glass.includes('cage-glass') && ['booth-glass', 'cell-wall'].every((g) => ROOMS.wing.shadow.glass.includes(g)));
+  check('Subject 04 whispers in every room of Chapter 2, never naming themself or where they are', AREAS.every((a) => ROOMS[a].whispers.length === 2) && !AREAS.some((a) => ROOMS[a].whispers.some((w) => /my name|I am in|I am at|find me (in|at)/i.test(w))));
+  const sh = new GlassShadow({ glass: ROOMS.wing.props.find((p) => p.id === 'booth-glass'), absence: ROOMS.wing.shadow.absence, faded: ROOMS.wing.shadow.faded });
+  sh.reveal(3);
+  for (let i = 0; i < 60; i++) sh.update(1 / 60, { x: 6, z: -6 }); // far away from the booth
+  const shown = sh.alpha;
+  for (let i = 0; i < 3 * 60; i++) sh.update(1 / 60, { x: 6, z: -6 });
+  check('the scan can show the figure for a moment wherever the player stands, then it goes', shown > 0.9 && sh.alpha === 0 && sh.forced === 0, `${shown.toFixed(2)} -> ${sh.alpha.toFixed(2)}`);
+  // A Chapter 2 playthrough through the real managers
+  const w = world();
+  const st = w.state;
+  for (const j of ['jr.clock', 'jr.visitor-log']) w.journal.add(j); // Chapter 1's journal comes along
+  w.inventory.add('item.s04-keycard-half');
+  const order = ['transfer', 'archive', 'wing'];
+  check('the transfer log stays locked until its times have been found', w.puzzles.submit('pz.ch2-transfer-log', SOL['pz.ch2-transfer-log']).status === 'locked');
+  st.setFlag('ch2.transfer.read');
+  st.setFlag('ch2.protocol.read');
+  st.setFlag('ch2.cabinet.inspected');
+  const lives0 = st.lives;
+  check('a wrong cabinet combination costs a life', w.puzzles.submit('pz.ch2-cabinet', [0, 0, 0, 0]).status === 'wrong' && st.lives === lives0 - 1);
+  check('the order the entries sound logical in is wrong: the times decide', (() => { w.puzzles.submit('pz.ch2-cabinet', SOL['pz.ch2-cabinet']); w.puzzles.submit('pz.ch2-gate', SOL['pz.ch2-gate']); return w.puzzles.submit('pz.ch2-transfer-log', ['request', 'escort', 'gate', 'amended', 'cleared']).status === 'wrong'; })());
+  for (const room of order) {
+    for (const p of Object.values(PUZZLES).filter((x) => x.room === room)) for (const fl of p.requires?.flags ?? []) if (!fl.startsWith('puzzle.')) st.setFlag(fl);
+    solveRoom(w, room, ['pz.ch2-restricted']);
+  }
+  check('every mandatory puzzle of Chapter 2 can be solved, and every room is then solved', Object.values(CH2_PUZZLES).filter((p) => p.mandatory !== false).every((p) => w.puzzles.isCompleted(p.id)) && order.every((r) => st.getFlag(`room.${r}.solved`)), order.map((r) => `${r}:${st.getFlag(`room.${r}.solved`)}`).join(' '));
+  check('the optional drawer is not needed to clear the archive', !w.puzzles.isCompleted('pz.ch2-restricted') && st.getFlag('room.archive.solved'));
+  check('the optional drawer opens with the day from the hidden note', w.puzzles.submit('pz.ch2-restricted', '112').status === 'correct' && st.journal.includes('jr.ch2-restricted') && st.narrative.restricted.includes('jr.ch2-restricted'));
+  check('the Chapter 1 journal and inventory are kept', st.journal.includes('jr.clock') && st.inventory.includes('item.s04-keycard-half'));
+  // Objectives: every room's tasks complete with the flags gameplay sets
+  const om = new ObjectiveManager({ bus: w.bus, state: st, set: OBJECTIVE_SETS.transfer });
+  for (const o of OBJECTIVE_SETS.transfer.objectives.filter((x) => x.group === 'inspection' && x.required)) st.setFlag(o.flag);
+  om.refresh();
+  check('the Transfer Corridor inspection unlocks Gate B', st.getFlag('room.transfer.inspected') && om.counts().done === om.counts().total);
+  for (const r of ['archive', 'wing']) {
+    om.setSet(OBJECTIVE_SETS[r]);
+    for (const o of OBJECTIVE_SETS[r].objectives.filter((x) => x.group === 'inspection' && x.required)) st.setFlag(o.flag);
+    om.refresh();
+  }
+  check('the archive and wing inspections unlock their doors', st.getFlag('room.archive.inspected') && st.getFlag('room.wing.inspected'));
+  // Saves: a Chapter 2 save loads back where it was
+  st.room = 'archive';
+  w.save.flush();
+  const back = world(w.storage).save.load();
+  check('a Chapter 2 save loads in its room, with its flags, journal and items', back.ok && back.progress.room === 'archive' && back.progress.flags['room.transfer.solved'] && back.progress.journal.includes('jr.ch2-transfer-filed') && back.progress.inventory.includes('item.s04-keycard-half'));
 }
 
 console.log(failures ? `\n${failures} Phase 3 test(s) FAILED.` : '\nAll Phase 3 logic tests passed.');

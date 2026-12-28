@@ -15,7 +15,6 @@ export function defaultProgress() {
     journal: [], // entry ids, in discovery order
     unread: [], // journal ids not opened yet
     puzzles: {}, // id -> { completed, attempts, wrong, hints }
-    digits: {}, // puzzle id -> digit
     effects: [], // one-time world effects already applied (see Game._runEffects)
     narrative: { evidence: [], restricted: [], choices: {} },
     customization: { presentation: 'neutral', hairstyle: 0, hairColor: '#2b1b3d', outfit: 0, accent: '#22d3ee' },
@@ -23,7 +22,7 @@ export function defaultProgress() {
     stats: { playSeconds: 0, retries: 0 },
     position: null,
     completed: false,
-    ending: null, // 'A' | 'B' once the final scene has played
+    ending: null, // the ending of the game (Chapter 5); not decided yet
   };
 }
 

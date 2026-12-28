@@ -37,11 +37,17 @@ function makeLabelTexture(lines) {
   g.fillStyle = '#22d3ee';
   g.shadowColor = '#22d3ee';
   g.shadowBlur = 24;
-  g.font = '700 96px "Segoe UI", Arial, sans-serif';
+  // Long names shrink to fit the sign
+  const fit = (text, weight, size) => {
+    let s = size;
+    do g.font = `${weight} ${s}px "Segoe UI", Arial, sans-serif`;
+    while (g.measureText(text).width > 960 && (s -= 4) > 24);
+  };
+  fit(lines[0], 700, 96);
   g.fillText(lines[0], 512, 120);
   g.fillStyle = '#ff2bd6';
   g.shadowColor = '#ff2bd6';
-  g.font = '600 48px "Segoe UI", Arial, sans-serif';
+  fit(lines[1] ?? '', 600, 48);
   g.fillText(lines[1] ?? '', 512, 200);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -50,6 +56,8 @@ function makeLabelTexture(lines) {
 
 const emissiveMat = (color, intensity = 1.7) =>
   new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity });
+
+const RATTLE_TIME = 0.45; // seconds a locked cabinet or drawer rattles
 
 /** Builds the visible room from data and exposes colliders, interactables, door and prop meshes. */
 export class RoomManager {
@@ -61,6 +69,8 @@ export class RoomManager {
     this.colliders = [];
     this.interactables = [];
     this.tweens = [];
+    this.parts = new Map(); // cabinet doors and drawers that open and close (see operate)
+    this.signs = []; // the signs of the room: door names, cell numbers (for tests)
     this.door = null;
     this.exitDoor = null;
     this.shadow = null;
@@ -176,13 +186,19 @@ export class RoomManager {
 
     // The figure in the glass: one pane at a time, across all the panes of the room
     if (data.shadow) {
-      const panes = data.shadow.glass.map((id) => new GlassShadow({ glass: data.props.find((p) => p.id === id) }));
+      const { absence, faded } = data.shadow; // optional: a room where it comes back sooner, or shows more clearly
+      const panes = data.shadow.glass.map((id) => new GlassShadow({ glass: data.props.find((p) => p.id === id), ...(absence && { absence }), ...(faded && { faded }) }));
       this.shadow = new GlassFigures(panes, { onAppear: (pane) => this.bus.emit('shadow:appeared', { room: data.id, pane }) }).addTo(group);
     }
 
     this.colliders = buildColliders(data);
     this.interactables = buildInteractables(data);
     if (db) this._buildDoorAndCorridor(data, wallMat);
+
+    // Signs: above the room's door (door.label), and any others the room lists (cells, a booth...)
+    this.signs = [];
+    if (data.door?.label) this._addSign({ text: data.door.label, pos: [data.door.x, data.door.height + 0.42, -hd + 0.09], w: 2.2, h: 0.55 });
+    for (const l of data.labels ?? []) this._addSign(l);
     return this;
   }
 
@@ -343,6 +359,7 @@ export class RoomManager {
     }
     this.props.clear();
     this.tweens = [];
+    this.parts.clear();
     this.door = null;
     this.exitDoor = null;
     this.shadow = null;
@@ -358,6 +375,72 @@ export class RoomManager {
       const e = tw.t * tw.t * (3 - 2 * tw.t);
       tw.mesh.position.lerpVectors(tw.from, tw.to, e);
       if (tw.t >= 1) this.tweens.splice(i, 1);
+    }
+    for (const part of this.parts.values()) this._stepPart(part, dt);
+  }
+
+  /**
+   * Cabinet doors and drawers (interactable `opens`, see data/rooms.js). `open` true swings the doors open on their
+   * hinges and slides the drawers out; false closes them again. A locked one does not open: it rattles.
+   *  opens.parts: [{ prop, hinge: [x, z], angle }]  a door turning by `angle` (radians) around a vertical hinge at x, z
+   *               [{ prop, slide: [dx, dy, dz] }]   a drawer sliding by that much
+   */
+  operate(opens, open, { locked = false, closeAfter = 0 } = {}) {
+    for (const spec of opens?.parts ?? []) {
+      const part = this._part(spec);
+      if (!part) continue;
+      if (locked && open) part.rattle = RATTLE_TIME;
+      else part.target = open ? 1 : 0;
+      part.closeIn = open && !locked ? closeAfter : 0; // > 0: shut again by itself after that many seconds
+    }
+  }
+
+  /** Close every open door and drawer of the room. */
+  closeAll() {
+    for (const part of this.parts.values()) {
+      part.target = 0;
+      part.closeIn = 0;
+    }
+  }
+
+  /** How far each moving part is open, 0..1 (for tests). */
+  partsState() {
+    return Object.fromEntries([...this.parts].map(([id, p]) => [id, { open: Math.round(p.value * 100) / 100, target: p.target, rattling: p.rattle > 0 }]));
+  }
+
+  _part(spec) {
+    if (this.parts.has(spec.prop)) return this.parts.get(spec.prop);
+    const mesh = this.props.get(spec.prop);
+    if (!mesh) return null;
+    const part = { spec, mesh, base: mesh.position.clone(), baseRotY: mesh.rotation.y, value: 0, target: 0, rattle: 0, closeIn: 0 };
+    this.parts.set(spec.prop, part);
+    return part;
+  }
+
+  _stepPart(part, dt) {
+    if (part.closeIn > 0 && (part.closeIn -= dt) <= 0) {
+      part.closeIn = 0;
+      part.target = 0;
+    }
+    if (part.value === part.target && part.rattle <= 0) return;
+    const dur = part.spec.hinge ? 0.75 : 0.5;
+    if (part.value < part.target) part.value = Math.min(part.target, part.value + dt / dur);
+    else if (part.value > part.target) part.value = Math.max(part.target, part.value - dt / dur);
+    part.rattle = Math.max(0, part.rattle - dt);
+    const e = part.value * part.value * (3 - 2 * part.value);
+    const shake = part.rattle > 0 ? Math.sin(part.rattle * 70) * (part.rattle / RATTLE_TIME) : 0;
+    const { mesh, base } = part;
+    if (part.spec.hinge) {
+      const [px, pz] = part.spec.hinge;
+      const a = e * part.spec.angle + shake * 0.05 * Math.sign(part.spec.angle);
+      const dx = base.x - px;
+      const dz = base.z - pz;
+      mesh.position.set(px + dx * Math.cos(a) + dz * Math.sin(a), base.y, pz - dx * Math.sin(a) + dz * Math.cos(a));
+      mesh.rotation.y = part.baseRotY + a;
+    } else {
+      const [sx, sy, sz] = part.spec.slide;
+      const k = e + shake * (0.025 / Math.max(0.05, Math.hypot(sx, sy, sz)));
+      mesh.position.set(base.x + sx * k, base.y + sy * k, base.z + sz * k);
     }
   }
 
@@ -381,6 +464,26 @@ export class RoomManager {
     m.material.color.setHex(hex);
     m.material.emissive.setHex(hex);
     m.userData.baseEmissive = hex;
+  }
+
+  /** Switch a prop's collider on or off (a door that has opened can be walked through). */
+  setColliderEnabled(id, enabled) {
+    const c = this.colliders.find((x) => x.id === id);
+    if (c) c.enabled = !!enabled;
+  }
+
+  /** A sign: two lines of glowing text on a plane facing `yaw` (door names, cell numbers). */
+  _addSign({ text, pos, yaw = 0, w = 2, h = 0.5 }) {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: makeLabelTexture(text), transparent: true, depthWrite: false }),
+    );
+    sign.position.set(...pos);
+    sign.rotation.y = yaw;
+    sign.name = `sign:${text[0]}`;
+    this.group.add(sign);
+    this.signs.push({ text: text.filter(Boolean).join(' \u00B7 '), pos });
+    return sign;
   }
 
   setPropVisible(propId, visible) {

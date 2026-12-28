@@ -97,7 +97,115 @@ Known limitations / assumptions:
 - Not changed: Ending A and Ending B.
 - Tested: `npm test` and the headless browser playthrough (162 checks). Not tested: a human playthrough, the wording and feel of the warning, whether the reminder is too subtle or too obvious.
 
-## Phase 3 - THE ARRIVAL (four-room demo level)
+## Chapter structure (five chapters) — current
+
+`CHAPTERS` in `src/data/level.js`. Each chapter has a `difficulty`, how NOVA behaves (`nova`, `punishes`), its first
+room (`start`) and its chapter-complete screen (`end`). A chapter is made of **logical rooms**; a logical room can span
+several areas (the room definitions in `rooms.js`).
+
+| Chapter | Rooms | Difficulty | Status |
+|---|---|---|---|
+| 1 The Arrival | Arrival Wing (Reception + Testing Room) | very easy | built |
+| 2 The Forgotten Subject | Transfer Corridor, Records Archive, Observation Wing | easy, rising to a little medium | built |
+| 3 The Hidden Truth | 5 planned | medium | not built |
+| 4 The Truth Behind Genesis | 7 planned | medium to hard | not built |
+| 5 The Final Protocol | 1 planned | hard | not built |
+
+**Chapter 1 = one logical room**, "Arrival Wing" = Reception + Testing Room. The HUD shows "ROOM 1/1 · RECEPTION ROOM".
+The old Observation Room and Exit Chamber, the 5-digit exit code, the keypad, the access-chip lock and Endings A/B were
+removed: Chapter 1 is very easy, so the player gets used to the atmosphere and the kinds of puzzles.
+- Between Reception and Testing the player walks freely, both ways (the glowing entry frame of the Testing Room leads
+  back). Nothing is reset; things missed on the first look can still be found.
+- The end of the Testing corridor asks plainly **"LEAVE THE ARRIVAL WING?"** (Go through the door / Not yet). Chapter 1
+  hides nothing, so there is no "stay and keep looking" here; "Not yet" can be chosen as often as the player likes.
+  Walking through shows the **CHAPTER 1 COMPLETE** screen (THE ARRIVAL, NOVA: "Well done, Subject 07. You did very well
+  today…") with **CONTINUE — CHAPTER 2**. Continue after a reload shows that screen again.
+- Puzzles are easier: three-symbol sequences shown slowly (pod, memory station), a 3x3 tile pattern, a simple number
+  series with three options, and method notes for everyone.
+- **No Subject 04 in Chapter 1**: no figure in the glass, no whispers, no hiding places, no chip. The visitor-log slip
+  that gives the maintenance lock is now signed by Facilities, and the "04" scratch in the maintenance panel is gone.
+  The chapter screen has no "Left by Subject 04" row when a chapter hides nothing.
+- **Endings come in Chapter 5** (not built yet): a good ending for a player who pieces together everything Subject 04
+  left behind, and a bad one for a player who followed NOVA entirely. `state.ending` stays `null` until then.
+- The checkpoint is saved when the room is first entered. Flags: `room.ch1.r1.entered/solved/done`, `stay.ch1.r1`,
+  `chapter.ch1.done`.
+
+**Opening and closing animations** (`RoomManager.operate`, data field `opens` on an interactable): cabinet and locker
+doors swing on their hinges, drawers slide out, while the object is being looked at. They close again when the panel or
+puzzle closes. A locked one (`lockedUntil` flag not set yet) rattles and stays shut. Solving its puzzle swings it open,
+and it closes by itself a moment later. Used by the desk drawer, the supply locker, the maintenance cabinet, the personnel
+drawers, Subject 04's file drawer, the restricted drawer R, and **every hiding place of Subject 04** (its cover slides
+open and closes again; opened later, it says it is empty).
+
+**Signs** (`door.label` and `labels` in the room data, drawn by `RoomManager._addSign`): every room's door has a sign
+above it (DOOR 01 · TESTING ROOM, GATE B · RECORDS ARCHIVE...). In the Observation Wing the cells read CELL 1-4 (Cell 2:
+SUBJECT 04) and the booth door OBSERVATION BOOTH · RESTRICTED.
+
+**NOVA's voice** is a little faster (rate 1.3) at a natural pitch, and prefers the most natural voice on the device
+(Edge's "Natural" voices, then Google's, then the macOS voices); the older robotic desktop voices come last. The first talk
+in the Testing Room no longer says a file is "not relevant" (that line comes only on a later visit).
+
+**Journal:** picking an entry low in the list keeps the list where it was scrolled to.
+
+**NOVA no longer says she will keep the first answer.** Every answer can still be used once (it stays listed as ASKED).
+
+**Saves are version 5.** v4 -> v5 removes the access chip and map piece B1 from the inventory (the keycard half is kept:
+it is now hidden in Chapter 2 and still opens the hatch). v3 -> v4: a v3 save made in the removed Observation Room or Exit Chamber, or one that had reached an
+ending or finished Chapter 1, is moved to the end of Chapter 1 (Testing Room solved, `chapter.ch1.done`). Its code
+digits are dropped and its ending is cleared. Items, journal, coins and flags are kept.
+
+## Chapter 2 - THE FORGOTTEN SUBJECT (three logical rooms)
+
+Theme: suspicion. It starts right after Chapter 1: the CHAPTER 1 COMPLETE screen has **CONTINUE — CHAPTER 2**, which
+keeps the same save (inventory, journal, coins, choices), restores full lives and starts in the Transfer Corridor.
+Its data lives in `src/data/chapter2/` (rooms, puzzles, objectives, journal, dialogue) and is merged into the same
+`ROOMS`, `PUZZLES`, `OBJECTIVE_SETS`, `JOURNAL` and `DIALOGUES` tables, so every manager works unchanged.
+The shared room-building helpers moved to `src/data/roomKit.js`.
+
+Each room is one area, and each door between rooms is one way, with "stay and keep looking" once (from Chapter 2 on:
+staying reveals Subject 04's hiding places). HUD: "ROOM 1/3 ·
+TRANSFER CORRIDOR". The checkpoint is saved when a room is first entered (the chapter checkpoint on arrival).
+Flags: `room.ch2.r1..r3.entered/solved/done`, `stay.ch2.r1..r3`, `chapter.ch2.started`, `chapter.ch2.done`.
+
+1. **Transfer Corridor** (`transfer`): a corridor between partitions; sealed, abandoned rooms behind the left windows,
+   kept rooms behind the right ones. Inspection: transfer terminal, protocol board, both windows, maintenance cabinet.
+   Puzzles: cabinet dials (stage marks from the protocol board), gate camera (6-symbol sequence), corridor breaker
+   (6 switches from the maintenance card and the window lamps), and Subject 04's **transfer log** (5 entries ordered by
+   times taken from the terminal, the escort roster and the gate camera). Result: TR-0447, WITHDRAWN, destination blank;
+   a note says it was removed on purpose. Optional: Subject 04's hidden note under a floor grate (the code of drawer R).
+2. **Records Archive** (`archive`): server racks, drawers, photographs, old terminals. Inspection: index terminal,
+   photographs, personnel drawer, server printout. Puzzles: **archive search with the TR reference from Room 1**,
+   shredded memo (5 strips in the layout of a framed sample), integrity check (records changed after creation),
+   **cycle audit** comparing the personnel record with the photographs and the cycle reports, and the reel of the
+   session where Subject 04 remembered a previous cycle. Optional, **restricted**: drawer R (retention order).
+3. **Observation Wing** (`wing`): four empty glass cells, monitoring screens, a mirrored observation booth, a hidden
+   hatch. After its code the **booth door opens and the player can walk inside**; the booth log lies on a desk in there.
+   Puzzles: booth code (Cell 2's subject + the cycles counted in Room 2), distorted recording (7-symbol
+   sequence), sensor grid (dots with pink AND numbered dots, two ways to finish), camera feeds from the sensor log.
+   The booth log shows Subject 04 present after the official withdrawal. Optional: the hatch opens with the keycard
+   half kept from Chapter 1. The **life-sign scan** ends the chapter: "SUBJECT 04 — PRESENCE DETECTED", then
+   "NO ACTIVE SUBJECTS DETECTED", then NOVA: "Your evaluation is becoming increasingly irregular, Subject 07. We will
+   continue." Walking out shows the CHAPTER 2 COMPLETE screen (Continue shows it again after a reload).
+
+- **NOVA** is still kind and supportive in the Transfer Corridor (`novaKind` on the room: no cold face, no glitch,
+  gentle answers even about Subject 04). From the Records Archive on she is calm but evasive: questions about Subject 04 appear only once the evidence is found, her face can turn
+  cold or evasive, an unwanted question gets a short glitch, and some evidence makes her speak on her own once the panel
+  closes (journal `nova` field). No punishments in Chapter 2.
+- **Subject 04** first appears here, only a few times: the figure comes back only every 20-40 s (14-28 s in the wing,
+  `shadow.absence`), shows more clearly in the wing (`shadow.faded`), and stands where nobody can be (sealed rooms, the
+  locked server cage, the booth, the empty cells). Two whispers per room; Chapter 3 will add more. nothing says who Subject 04 is or where they are now. No record releases them.
+- **Difficulty**: easy, rising to a little medium. Transfer Corridor: method notes for every puzzle, a 4-symbol gate
+  sequence shown slowly. Records Archive: notes on the search and the tape, the cycle audit with 3 options. Observation
+  Wing: a 6-symbol recording at medium speed, no notes. Most puzzles still need two or more sources.
+- Subject 04 left eight things here: map piece B2 and **half a keycard** in the Transfer Corridor (the keycard opens the
+  hatch in the Observation Wing), the photograph, letter and capsules in the Archive, and the wristband, map piece B3 and
+  the recorder in the Wing. Map piece B1 is missing for now.
+  The Records Archive also has Subject 04's personnel file (WITHDRAWN), optional evidence in its own drawer.
+
+## Phase 3 - THE ARRIVAL (history: four areas, two logical rooms)
+
+> Superseded by the restructure above: the Observation Room, the Exit Chamber, the exit code, the keypad and Endings A/B
+> no longer exist. This section is kept as the record of how Phase 3 was built.
 
 Reception -> Testing Room -> Observation Room -> Exit Chamber, joined by corridors. Each room is a 20x16 m template:
 finish its inspection and the room's numbered door opens; solve its mandatory puzzles and the exit door at the end of the
@@ -110,6 +218,13 @@ only up/down/left/right, plus a rule per board: never join two pink dots / pass 
 needs a clue found in its room first (the clock, the tally, the station monitor, the vent, the cell nameplates, the
 S04 file, the wall of names). Five of them award the digits of the 5-digit exit code; the others award none, but a
 wrong answer to any mandatory puzzle costs a life like before.
+**Difficulty, Chapter 1 vs Chapter 2** (`src/data/puzzles.js`): `PUZZLES_CH2` keeps every puzzle exactly as hard as it was
+tuned; it is kept for Chapter 2. Chapter 1 plays `PUZZLES`, the same puzzles made easier by `CHAPTER1_EASIER`: sequences of
+4 / 4 / 5 symbols instead of 5 / 6 / 7, shown more slowly; 3 answer options instead of 4 (aptitude screen with a simpler
+series, occupancy audit, last question); 3 timeline cards instead of 4; 3 pink dots instead of 6 on the circuit board and
+2 numbered dots instead of 3 on the power grid; and the method notes once shown only to struggling players are shown to
+everyone, with new ones for the dial locks, the DAYS lock, the arrival clock and the cell control. Clues, rewards, digits,
+the exit code and the number of puzzles are unchanged.
 **Code order:** the digits are listed by where they were found, never in code order. The order is spoken on a tape in the
 Observation Room (the "processing sequence"), so the player has to find and apply it.
 **Narrative:** NOVA dialogue is data (`src/data/dialogue.js`): conditional lines, answer choices (keys 1-3 or click),
@@ -117,10 +232,6 @@ a personality that changes with the evidence found. Journal entries marked optio
 After each reply the other answers can be tried too; only the first answer counts towards the ending. Every answer can
 be used once per game: afterwards it stays listed, ticked and greyed ("ASKED"), and cannot be picked again, also when the
 conversation is opened later (flags `asked.<dialogue>.<node>.<n>`, saved like every flag).
-**Free questions** (`src/narrative/NovaChat.js`): every NOVA panel has a box "Ask NOVA anything" (T or a click to type,
-Enter to ask). NOVA recognises the topic by keywords and answers kindly, offline. Asked for help she names the next task
-in the list; asked for an answer or a code she refuses; she knows the coin balance; questions about the glass, Subject 04
-or the other subjects get reassurance. Nothing typed counts as a choice, a hint or a challenge, and nothing is punished.
 **Intro** (`src/data/intro.js`, `src/narrative/Intro.js`): a new game opens with how the player got here (the advertisement on television,
 the application, the letter of admission, the arrival), told by NOVA, and ends
 with the first steps out of the pod, where the player takes over. Space, Enter or Esc skips it; Continue and Retry do not play it.
@@ -147,17 +258,23 @@ another pane near the player (one in view if possible) after each glimpse. It is
 shape at most about a third opaque (`FADED`), easy to miss unless you look. Once seen, NOVA can be asked about it once, and gently calls it imagination.
 **Subject 04** whispers from the Testing Room on (`whispers` in each room): each time the figure appears, at most every 25 s,
 a quiet line in another voice with a breath sound, shown as a gold toast. These are the hints Subject 04 left behind.
-**Left behind for Chapter 2:** at a one-way door, choosing to stay reveals three of Subject 04's hiding places in
-that room (Reception, Testing, Observation: 9 in all). Nothing lies on the floor: like the vent note, each is a special
-place (a loose skirting tile, a service hatch behind the desk, a cracked wall tile, a baseboard, a small wall cabinet, a
-panel with a missing screw, a wall tile between the cabinets, a box taped behind the archive cabinet, a loose floor
-tile). A faint gold "04" scratch shows on each once the player stays; opening it moves the cover. Picked up, they go into the inventory as gold items marked for
+**Left behind for Chapter 2:** at a room's one-way door, choosing to stay reveals Subject 04's hiding places in that
+whole room. Chapter 1 is introductory, so the player should follow NOVA and find little evidence: Room 1 hides only
+two (a service hatch behind the Reception desk, a Testing panel with a missing screw), Room 2 three (a wall tile
+between the cabinets, a box taped behind the archive cabinet, a loose floor tile); Room 2's stay is offered at the
+final exit, and the player walks back to the Observation Room. The other four things of Subject 04 (photograph,
+wristband, map piece B2, capsules) keep their items (`reservedFor: 'ch2'`) for Chapter 2. Nothing lies on the floor in
+plain sight. A faint gold "04" scratch shows on each once the player stays; opening it moves the cover. Picked up, they go into the inventory as gold items marked for
 Chapter 2 (`chapter2: true` in `items.js`), are kept in the save, and are counted on the ending screen.
 Staying is offered only once per room: having stayed, the next walk up to the door takes the player straight through.
+The ending screen counts what Chapter 1 hides (x / 5).
 **Subject 04** left everything behind: the access chip S-04 under the bench, the margin note in their file ("I never
 left"), the desk-log note, the vent note, the 9 Chapter 2 items and the whispers. Subject 06 is still on the official
-records (visitor log, cell nameplate, released file, wall of names). Internal ids (`item.chip-s06`, `s6.*`) are
-unchanged so older saves still load.
+records (cell nameplate, released file, wall of names). Subject 04 was officially WITHDRAWN for repeated recall
+of a prior cycle, and no record shows them leaving: the visitor log says "WITHDRAWN (no exit logged)", never released.
+Internal ids follow the story (`item.chip-s04`, `item.s04-*`, flags `s04.*`, `s04-note-*`). Saves are version 2:
+an older version-1 save is migrated on load (`migrate` in `SaveManager.js`), keeping its items, flags and opened
+hiding places. Subject 06's own ids (`s06.read`, `jr.s06-file`, `file-s06`) are unchanged.
 **Inspected objects:** once looked at, an object's floating marker turns green and gets a ring, it glows green when the
 player is near, and the prompt adds "✓ INSPECTED". If its puzzle (or item use) is still to do the marker is amber and the
 prompt says "✓ INSPECTED · STILL TO SOLVE" (flags `seen.<room>.<id>`).
@@ -169,7 +286,7 @@ still open, and the banners say "DOOR UNLOCKED" / "ALL TASKS DONE".
 **End of Chapter 1:** after the final code the exit opens and the player walks out on their own (task "Walk out through
 the open exit door"). The figure is gone from the glass now. If the player looks into
 a pane for 1.5 s, hoping to see it, NOVA notices and calms them (`dlg.glass-calm`: no punishment, nothing counts towards
-the ending). Walking through the exit shows the ending. A save made during the walk resumes there.
+the ending). The final exit is Room 2's one-way door (stay once, or go). Walking through it shows the ending. A save made during the walk resumes there.
 While the power is off it suddenly stands right behind the player for 3 seconds (`APPEARS`, `STAYS`).
 **Endings** (`src/data/endings.js`, `src/narrative/EndingResolver.js`), never random:
 score = optional evidence found + extra for restricted files; Ending B needs score >= 5 and at least one dialogue
@@ -188,20 +305,34 @@ and lists of symbols, switch states or moves in every hint).
 **Voices:** NOVA and Subject 04 are never heard together. A whisper waits until NOVA has finished (up to 15 s); if NOVA
 starts speaking during a whisper, the whisper and its breath sound stop. Choosing to go straight through a one-way door
 silences any whisper there and then. The figure shows itself less often: glimpses of 1.5-3.5 s, 7-16 s apart.
-**Saves:** per-room checkpoint. Retry returns to the start of the current room with full lives; earlier rooms stay solved.
+**Saves:** autosaved continuously, plus one checkpoint per logical room. After a game over, **Retry resumes exactly
+where the last autosave was** (room, position, puzzles, items, journal, choices, coins) with full lives; the room
+checkpoint is only a fallback if that save cannot be read. Save version 3 (older saves are migrated: v1 -> v2 renames
+Subject 04's ids, v2 -> v3 adds the logical-room flags and keeps every item already found).
 Continue restores room, position, narrative choices and, once finished, the ending screen.
 
 ### Tested
-- `npm test`: Phase 1-3 logic (data integrity across all rooms, puzzles, room progress, dialogue, ending rule, both
-  endings through a scripted playthrough, save/load of ending and choices, punishment durations, the dots rules and
-  that each board has only one or two solutions, the figure in one pane at a time).
-- `node tests/e2e.mjs`: headless browser, two full playthroughs through the real UI (clicks and key presses): Ending B
-  (all evidence, challenges, refresh mid-level, refresh on the ending) and Ending A (mandatory only, game over, retry
-  from the room checkpoint), plus a corrupt save.
+Results after the second round of changes (no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
+- `npm run build`: OK.
+- `node tests/sim.mjs`: all Phase 1 logic tests passed. `node tests/phase2.mjs`: all Phase 2 logic tests passed.
+- `node tests/phase3.mjs`: all 281 checks passed. New checks: no figure, whispers, hiding places or chip in Chapter 1;
+  two whispers and rare apparitions per Chapter 2 room; the eight Chapter 2 hiding places (keycard half in the Transfer
+  Corridor) open and close like drawers and are empty afterwards; NOVA kind in the Transfer Corridor; the first Testing
+  Room talk without the "not relevant" line; the signs (doors, cells, booth); the booth door collider, and a log reachable
+  only inside the booth; the voice tones and voice choice; the v4 -> v5 save migration.
+- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 302 checks passed. Run 1 plays Chapter 1: no figure or
+  whispers, door signs, the drawer and locker animations, a reload, then the plain "LEAVE THE ARRIVAL WING?" question
+  (Not yet, asked again, Go) and CHAPTER 1 COMPLETE. Run 2: mandatory content only, a game over and Retry, then all of
+  Chapter 2. It stays in the Transfer Corridor and takes map B2 and the keycard half; the hiding place slides open and
+  closes, and is empty later. NOVA answers kindly there. The keycard opens the hatch. It walks into the booth with real
+  key presses and reads the log at the desk. Picking the last journal entry keeps the list scrolled. CHAPTER 2 COMPLETE
+  counts 2 / 8.
+- Not tested: a human playthrough; how the voice sounds (depends on the voices installed on the player's device); how
+  the signs and animations look on a real GPU.
 
 ### Known limitations / assumptions
 - Tape recordings are text transcripts with a tape sound effect, not recorded voice.
-- The keypad and puzzle screens are mouse-driven; dialogue answers also work with keys 1-3.
+- The puzzle screens are mouse-driven; dialogue answers also work with keys 1-3.
 - Character customization UI and full audio (ambience, music) are still to come (Phase 4).
 - The e2e test was only run in headless Chromium with software WebGL; no real-GPU or gamepad testing yet.
 - The old Phase 1-2 browser test is kept as `tests/e2e-phase2.legacy.mjs.txt` (not run; its data assumptions are outdated).

@@ -10,16 +10,17 @@
 const NOTICE_TTL = 20000; // ms an announcement may wait before it is no longer worth saying
 const MAX_NOTICES = 3;
 
-const TONES = {
-  // Quick, level and exact: a mind that finished the sentence long before you did
-  calm: { rate: 1.2, pitch: 0.95 },
-  cold: { rate: 1.08, pitch: 0.75 },
+export const TONES = {
+  // A natural, warm pace: a little quicker than a person, at a natural pitch (a lowered pitch is what sounds robotic)
+  calm: { rate: 1.3, pitch: 1.04 },
+  cold: { rate: 1.22, pitch: 0.94 },
   // Subject 04, from the glass: slow, low and quiet, in another voice
   whisper: { rate: 0.82, pitch: 0.55 },
 };
 
-// Clear female English voices on Windows, macOS, Android and Chrome, best first
-const PREFERRED = [/(aria|ava|emma|jenny|sonia|libby).*natural/i, /aria/i, /jenny/i, /sonia/i, /libby/i, /zira/i, /hazel/i, /samantha/i, /karen/i, /google uk english female/i, /google us english/i, /female/i];
+// Female English voices, the most natural first: neural "Natural"/"Online" voices (Edge), Google's voices (Chrome),
+// the enhanced macOS voices; the older desktop voices (Zira, Hazel) sound robotic and come last
+const PREFERRED = [/(aria|ava|emma|jenny|sonia|libby|michelle|natasha).*(natural|online)/i, /natural|neural/i, /google uk english female/i, /google us english/i, /samantha|karen|moira|tessa|serena/i, /aria|jenny|sonia|libby/i, /female/i, /hazel/i, /zira/i];
 
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 

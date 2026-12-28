@@ -1,7 +1,6 @@
 import { SequencePuzzle } from './puzzles/SequencePuzzle.js';
 import { OrderPuzzle } from './puzzles/OrderPuzzle.js';
 import { DialPuzzle } from './puzzles/DialPuzzle.js';
-import { KeypadPuzzle } from './puzzles/KeypadPuzzle.js';
 import { SwitchPuzzle } from './puzzles/SwitchPuzzle.js';
 import { DiscoveryPuzzle } from './puzzles/DiscoveryPuzzle.js';
 import { ComboPuzzle } from './puzzles/ComboPuzzle.js';
@@ -31,7 +30,6 @@ export class PuzzleRegistry {
       .register('sequence', SequencePuzzle)
       .register('order', OrderPuzzle)
       .register('dial', DialPuzzle)
-      .register('keypad', KeypadPuzzle)
       .register('discovery', DiscoveryPuzzle)
       .register('switches', SwitchPuzzle)
       .register('combo', ComboPuzzle)

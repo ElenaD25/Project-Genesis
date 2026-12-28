@@ -1,18 +1,10 @@
 /**
  * Collectible items. `icon` is a glyph rendered in the inventory; `usableAt` names the interactable that accepts it.
- * `chapter2`: left behind by Subject 04; found only by staying in a room, and kept in the save for Chapter 2.
+ * `s04`: left behind by Subject 04, and the chapter it is placed in ('ch1' | 'ch2'). Most are found only by staying in a
+ *   room once at its one-way door. They are kept in the save: Chapter 5 asks the player to piece together everything
+ *   Subject 04 left behind. Chapter 1 places none: Subject 04 first appears in Chapter 2 (Chapter 3 adds more).
  */
 export const ITEMS = {
-  'item.chip-s06': {
-    id: 'item.chip-s06',
-    name: 'Access Chip S-04',
-    type: 'ACCESS CARD',
-    icon: '\u25A3',
-    color: 'cyan',
-    description:
-      'A thin access chip, worn smooth. Etched on the back: S-04. It carries enough charge to power a facility lock.',
-    usableAt: 'exit-lock',
-  },
   'item.memory-fragment-1': {
     id: 'item.memory-fragment-1',
     name: 'Memory Fragment \u03B1',
@@ -22,95 +14,78 @@ export const ITEMS = {
     description:
       'A shard of recorded cognition recovered from the pod counter. It hums faintly when held. It does not belong to any recorded subject.',
   },
-  'item.service-key': {
-    id: 'item.service-key',
-    name: 'Service Key',
-    type: 'KEY',
-    icon: '\u26BF',
-    color: 'purple',
-    description: 'A maintenance key from inside the panel. No hatch in this room accepts it. Keep it.',
-  },
 
   // Left behind by Subject 04
-  'item.s6-photo': {
-    id: 'item.s6-photo',
+  'item.s04-photo': {
+    id: 'item.s04-photo',
     name: 'Torn Photograph',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25A7',
     color: 'gold',
-    chapter2: true,
+    s04: 'ch2',
     description: "Two people in front of the facility. One face is scratched out. The other looks like you.",
   },
-  'item.s6-map-b1': {
-    id: 'item.s6-map-b1',
-    name: 'Map Fragment B1',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
-    icon: '\u25A4',
-    color: 'gold',
-    chapter2: true,
-    description: "Part of a hand-drawn map of a level under the Reception Room. Two more pieces exist.",
-  },
-  'item.s6-wristband': {
-    id: 'item.s6-wristband',
+  'item.s04-wristband': {
+    id: 'item.s04-wristband',
     name: 'Cut Wristband',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25CC',
     color: 'gold',
-    chapter2: true,
-    description: "A patient wristband, cut open: SUBJECT 04 \\u2014 CYCLE 3.",
+    s04: 'ch2',
+    description: "A patient wristband, cut open: SUBJECT 04 \u2014 CYCLE 3.",
   },
-  'item.s6-map-b2': {
-    id: 'item.s6-map-b2',
+  'item.s04-map-b2': {
+    id: 'item.s04-map-b2',
     name: 'Map Fragment B2',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25A4',
     color: 'gold',
-    chapter2: true,
-    description: "Part of the hand-drawn map, marked B2. An arrow points at a wall: \"door\".",
+    s04: 'ch2',
+    description: "Part of the hand-drawn map, marked B2. The edge marked B1 is torn off. An arrow points at a wall: \"door\".",
   },
-  'item.s6-capsules': {
-    id: 'item.s6-capsules',
+  'item.s04-capsules': {
+    id: 'item.s04-capsules',
     name: 'Unmarked Capsules',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u2B2D',
     color: 'gold',
-    chapter2: true,
+    s04: 'ch2',
     description: "Three blue capsules. On the foil: \"Do not take them. This is how they make you forget.\"",
   },
-  'item.s6-keycard-half': {
-    id: 'item.s6-keycard-half',
+  'item.s04-keycard-half': {
+    id: 'item.s04-keycard-half',
     name: 'Half a Keycard',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25E7',
     color: 'gold',
-    chapter2: true,
+    s04: 'ch2',
     description: "Snapped clean in two. The other half is somewhere you have not been yet.",
   },
-  'item.s6-map-b3': {
-    id: 'item.s6-map-b3',
+  'item.s04-map-b3': {
+    id: 'item.s04-map-b3',
     name: 'Map Fragment B3',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25A4',
     color: 'gold',
-    chapter2: true,
-    description: "The last piece of the map. Circled twice at the bottom: \"ME\".",
+    s04: 'ch2',
+    description: "Another piece of the map, marked B3. It joins B2; one piece is still missing. Circled twice at the bottom: \"ME\".",
   },
-  'item.s6-recorder': {
-    id: 'item.s6-recorder',
+  'item.s04-recorder': {
+    id: 'item.s04-recorder',
     name: 'Pocket Recorder',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u25C9',
     color: 'gold',
-    chapter2: true,
+    s04: 'ch2',
     description: "The battery is dead. A label: \"FOR 07. PLAY WHEN YOU ARE OUTSIDE.\"",
   },
-  'item.s6-letter': {
-    id: 'item.s6-letter',
+  'item.s04-letter': {
+    id: 'item.s04-letter',
     name: 'Sealed Letter',
-    type: 'SUBJECT 04 \u2014 FOR CHAPTER 2',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
     icon: '\u2709',
     color: 'gold',
-    chapter2: true,
+    s04: 'ch2',
     description: "Addressed \"To 07, from 04\". It is sealed, and a note on the back says: not yet.",
   },
 };

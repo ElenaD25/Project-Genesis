@@ -11,6 +11,8 @@
 const insp = (room) => ({ id: 'inspection', title: 'INSPECTION', completeFlag: `room.${room}.inspected`, event: 'room:inspected' });
 const auth = { id: 'authorization', title: 'CLEARANCE', completeFlag: null, event: null };
 
+import { CH2_OBJECTIVE_SETS } from './chapter2/objectives.js';
+
 export const OBJECTIVE_SETS = {
   // ------------------------------------------------------------------ Area 1
   reception: {
@@ -53,19 +55,6 @@ export const OBJECTIVE_SETS = {
           'Stand in front of the desk, left of its middle, near the drawer front, and press E.',
         ],
       },
-      {
-        id: 'obj.chip',
-        group: 'inspection',
-        title: "Find the chip the desk note mentions",
-        flag: 'chip.found',
-        required: true,
-        revealedBy: 'desk.log.read',
-        hints: [
-          'The note said people never look down. Where would you leave something small in a waiting area?',
-          'Check the waiting bench across the room from the pod. A faint glow may show from underneath.',
-          'Stand at the front edge of the bench and look at the floor beneath it, then press E.',
-        ],
-      },
       { id: 'obj.glass', group: 'inspection', title: "Examine the glass partition (optional)", flag: 'glass.examined', required: false },
       {
         id: 'obj.proceed',
@@ -106,7 +95,6 @@ export const OBJECTIVE_SETS = {
           "Read where the hands of the clock on the wall right of the desk stopped, then enter that time at the panel right of the entrance."
         ],
       },
-      { id: 'obj.s6.reception', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.reception.all', required: false, revealedBy: 'stay.reception' },
       {
         id: 'obj.leave',
         group: 'authorization',
@@ -248,7 +236,7 @@ export const OBJECTIVE_SETS = {
         hints: [
           "A station in this room tests your memory.",
           "It is the round station on the left, between the table and Door 02, with an orange ring.",
-          "Press E at the round station between the table and Door 02, watch the six symbols and repeat them."
+          "Press E at the round station between the table and Door 02, watch the three symbols and repeat them."
         ],
       },
       {
@@ -260,256 +248,22 @@ export const OBJECTIVE_SETS = {
         hints: [
           "A screen on the wall with Door 02 is waiting for an answer.",
           "It is the purple screen on the door wall, left of the middle. Look at how the numbers grow.",
-          "Look at the differences between neighbouring numbers on the purple screen, then continue their pattern."
+          "Compare each number on the purple screen with the one before it, then continue the same step."
         ],
       },
-      { id: 'obj.s6.testing', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.testing.all', required: false, revealedBy: 'stay.testing' },
       {
         id: 'obj.leave.t',
         group: 'authorization',
-        title: "Walk through the exit at the corridor\u2019s end",
+        title: "Walk out of the Arrival Wing through the corridor\u2019s end",
         flag: 'room.testing.exited',
         required: false,
         followUp: true,
         revealedBy: 'room.testing.solved',
-        hints: ['The exit at the end of the corridor is now active.', 'It is beyond the corridor behind the first door.', 'Walk to the end of the corridor.'],
+        hints: ['The exit at the end of the corridor is now active. It leads out of the Arrival Wing.', 'It is beyond the corridor behind Door 02.', 'Walk to the end of the corridor behind Door 02 and through the lit exit.'],
       },
     ],
   },
 
-  // ------------------------------------------------------------------ Area 3
-  observation: {
-    id: 'observation',
-    groups: [insp('observation'), auth],
-    objectives: [
-      {
-        id: 'obj.o.cells',
-        group: 'inspection',
-        title: "Look into the cells behind the glass on the right",
-        flag: 'cells.seen',
-        required: true,
-        hints: [
-          'This room is for watching. Something is being watched.',
-          'Facing Door 03, a long glass wall runs along the right side of the room.',
-          'Stand near the long glass wall on the right and press E.',
-        ],
-      },
-      {
-        id: 'obj.o.records',
-        group: 'inspection',
-        title: "Check the records console, left wall",
-        flag: 'records.read',
-        required: true,
-        hints: [
-          'Records usually live on a console.',
-          'Facing Door 03, the console stands against the left wall.',
-          'Walk up to the console by the left wall and press E.',
-        ],
-      },
-      {
-        id: 'obj.o.rec',
-        group: 'inspection',
-        title: "Play the tape on the lectern near Door 03",
-        flag: 'rec.processing.heard',
-        required: true,
-        hints: [
-          'Somebody left a message about how subjects are processed.',
-          'A tape lectern stands at the far end of the room, near Door 03, left of the middle.',
-          'Press E at the lectern by the door wall, left of the centre.',
-        ],
-      },
-      { id: 'obj.o.intercom', group: 'inspection', title: "Talk to NOVA at the intercom (optional)", flag: 'dlg.observation-intercom.done', required: false },
-      { id: 'obj.o.s04', group: 'inspection', title: "Read a file in the left-wall cabinets (optional)", flag: 's04.read', required: false, revealedBy: 'cells.seen' },
-      { id: 'obj.o.archive', group: 'inspection', title: "Open the locked archive cabinet (optional)", flag: 'archive.opened', required: false, revealedBy: 'puzzle.pz.maintenance-dials.done' },
-      {
-        id: 'obj.proceed.o',
-        group: 'inspection',
-        title: "Go through Door 03 at the far end",
-        flag: 'corridor.observation.entered',
-        required: false,
-        followUp: true,
-        revealedBy: 'room.observation.inspected',
-        hints: ['Something in this room has changed.', 'The door at the far end of the room has opened, on the left.', 'Walk through the open door in the far left corner, opposite the entrance.'],
-      },
-      {
-        id: 'obj.pz.timeline',
-        group: 'authorization',
-        title: "Sort the arrivals at the records console",
-        flag: 'puzzle.pz.timeline-order.done',
-        required: true,
-        revealedBy: ['records.read', 'desk.log.read'],
-        hints: [
-          'The console wants the arrival order of previous subjects.',
-          'You have already seen their arrival times. They are in your journal.',
-          'Sort Subjects 02, 04, 05 and 06 from the earliest arrival time to the latest.',
-        ],
-      },
-      {
-        id: 'obj.pz.dots',
-        group: 'authorization',
-        title: "Close the circuit on the central dot table",
-        flag: 'puzzle.pz.dots.done',
-        required: true,
-        hints: [
-          "The table in the middle of the room is a circuit with rules.",
-          "One line through every dot, no diagonals, and never two pink dots in a row.",
-          "Use the table in the middle of the room. Plan the corners and the pink dots first."
-        ],
-      },
-      {
-        id: 'obj.pz.cameras',
-        group: 'authorization',
-        title: "Set the feeds on the left-wall camera panel",
-        flag: 'puzzle.pz.camera-feeds.done',
-        required: true,
-        hints: [
-          "The camera panel on the left wall (facing Door 03) has a note on it.",
-          "Keep a feed on for every cell with a nameplate. Which cells have one?",
-          "Turn on the feed of each cell that has a nameplate, and leave the rest off."
-        ],
-      },
-      {
-        id: 'obj.pz.vent',
-        group: 'authorization',
-        title: "Find Subject 04\u2019s note behind a low vent",
-        flag: 'vent.found',
-        required: true,
-        hints: [
-          "Somebody hid a note where nobody looks: low down.",
-          "Look along the entrance wall, left of where you came in, close to the floor.",
-          "A loose vent grille sits low on the entrance wall, between the entrance and the intercom. Press E there."
-        ],
-      },
-      {
-        id: 'obj.pz.vitals',
-        group: 'authorization',
-        title: "Unlock the vitals monitor by the cells",
-        flag: 'puzzle.pz.vitals-dials.done',
-        required: true,
-        hints: [
-          "The monitor by the cells is locked with symbols. Subject 04 knew them.",
-          "The note from the vent names three symbols.",
-          "Set the three symbols from the vent note at the monitor at the entrance end of the glass."
-        ],
-      },
-      {
-        id: 'obj.pz.signal',
-        group: 'authorization',
-        title: "Repeat the signal at the console by Door 03",
-        flag: 'puzzle.pz.heartbeat.done',
-        required: true,
-        hints: [
-          "A console in this room still shows the last signal from the cells.",
-          "It stands against the wall with Door 03, near the door.",
-          "Press E at the console left of the lectern, watch the seven symbols and repeat them."
-        ],
-      },
-      {
-        id: 'obj.pz.audit',
-        group: 'authorization',
-        title: "Answer the audit on the orange panel by Door 03",
-        flag: 'puzzle.pz.missing-subject.done',
-        required: true,
-        hints: [
-          "The audit asks which subject never left. The files know.",
-          "Read the files in the cabinets on the left wall.",
-          "One of the files has no record of the subject leaving. Answer at the orange panel on the door wall."
-        ],
-      },
-      {
-        id: 'obj.pz.cells',
-        group: 'authorization',
-        title: "Enter the cell numbers at the cell control",
-        flag: 'puzzle.pz.cell-release.done',
-        required: true,
-        hints: [
-          "The cell control wants the numbers of the cells, from the door end to the entrance end.",
-          "Look at the nameplates of the cells behind the glass.",
-          "Enter the nameplate numbers, door end first, at the control on the entrance wall, right of the bench."
-        ],
-      },
-      { id: 'obj.s6.observation', group: 'authorization', title: "Pick up what Subject 04 left here (optional)", flag: 's6.observation.all', required: false, revealedBy: 'stay.observation' },
-      {
-        id: 'obj.leave.o',
-        group: 'authorization',
-        title: "Walk through the exit at the corridor\u2019s end",
-        flag: 'room.observation.exited',
-        required: false,
-        followUp: true,
-        revealedBy: 'room.observation.solved',
-        hints: ['The exit at the end of the corridor is now active.', 'It is beyond the corridor behind the first door.', 'Walk to the end of the corridor.'],
-      },
-    ],
-  },
-
-  // ------------------------------------------------------------------ Area 4
-  exit: {
-    id: 'exit',
-    groups: [{ id: 'authorization', title: 'FINAL AUTHORIZATION', completeFlag: null, event: null }],
-    objectives: [
-      {
-        id: 'obj.x.power',
-        group: 'authorization',
-        title: "Insert the access chip into the central lock",
-        flag: 'exit.powered',
-        required: true,
-        hints: [
-          'The lock in the middle of the room is dark. You are carrying something that fits it.',
-          'The access chip you found in the Reception Room goes into the lock.',
-          'Stand at the lock console in the middle of the room and press E while carrying the chip.',
-        ],
-      },
-      {
-        id: 'obj.x.code',
-        group: 'authorization',
-        title: "Enter the five-digit code at the central lock",
-        flag: 'exit.unlocked',
-        required: true,
-        hints: [
-          'The code uses the five digits you collected. Their order matters.',
-          'The recording in the Observation Room describes the processing order.',
-          'Admission, calibration, maintenance, verification, retrieval. Match each stage to where you earned its digit.',
-        ],
-      },
-      {
-        id: 'obj.x.grid',
-        group: 'authorization',
-        title: "Route power across the floor grid by the lock",
-        flag: 'puzzle.pz.power-grid.done',
-        required: true,
-        hints: [
-          "The lock needs a circuit. The floor has one.",
-          "A grid of contacts glows in the floor, to the right of the lock. The numbers must be passed in order.",
-          "Use the floor grid to the right of the lock. Pass 1, 2 and 3 in order, and plan the corners first."
-        ],
-      },
-      {
-        id: 'obj.x.question',
-        group: 'authorization',
-        title: "Answer the question on the pedestal",
-        flag: 'puzzle.pz.last-question.done',
-        required: true,
-        hints: [
-          "A pedestal asks about the people who came before you.",
-          "The wall of names on the left wall lists them.",
-          "Count the names on the wall of names, then answer at the pedestal in the far left corner, near the final door."
-        ],
-      },
-      { id: 'obj.x.terminal', group: 'authorization', title: "Talk to NOVA at the chamber terminal (optional)", flag: 'dlg.exit-final.done', required: false },
-      { id: 'obj.x.names', group: 'authorization', title: "Read the wall of names (optional)", flag: 'names.seen', required: false },
-      {
-        id: 'obj.x.leave',
-        group: 'authorization',
-        title: 'Walk out through the open exit door',
-        flag: 'chapter1.left',
-        required: true,
-        revealedBy: 'exit.unlocked',
-        hints: [
-          'The lock accepted the code. The way out is open.',
-          'The exit door is at the end of the corridor, beyond the final door.',
-          'Go through the final door and walk to the end of the corridor.',
-        ],
-      },
-    ],
-  },
+  // ---------------- Chapter 2 (data/chapter2/)
+  ...CH2_OBJECTIVE_SETS,
 };

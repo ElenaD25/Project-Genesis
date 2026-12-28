@@ -222,11 +222,6 @@ html, body {
 #pz-hint.buy:hover, #pz-hint.buy:focus-visible, #pz-hint.confirm:hover, #pz-hint.confirm:focus-visible { background: #ffc857; border-color: #ffc857; color: #05040b; }
 #lives i.on { color: #ff4d7d; text-shadow: 0 0 8px rgba(255, 77, 125, 0.8); }
 #lives i.off { color: rgba(232, 230, 255, 0.18); }
-#code { display: flex; align-items: center; gap: 8px; color: rgba(232, 230, 255, 0.7); }
-#code b { color: var(--cyan); }
-#code-pips { display: flex; gap: 4px; }
-#code-pips i { width: 10px; height: 10px; border: 1px solid var(--cyan); border-radius: 2px; }
-#code-pips i.on { background: #34f5a1; border-color: #34f5a1; box-shadow: 0 0 8px #34f5a1; }
 #badges { display: flex; gap: 14px; color: rgba(232, 230, 255, 0.6); }
 #badges .alert { color: var(--magenta); }
 #toasts { top: 78px; }
@@ -239,7 +234,7 @@ html, body {
 .seq-dots { display: flex; gap: 8px; justify-content: center; margin: 8px 0 14px; }
 .seq-dots i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--cyan); }
 .seq-dots i.on { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
-.seq-pad, .dials, .ord-slots, .ord-pool, .kp-slots { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px; }
+.seq-pad, .dials, .ord-slots, .ord-pool { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px; }
 .sym-btn, .dial-btn, .ord-card, .ord-slot, .kp-key, .slot, .jr-item {
   font: inherit; color: #e8e6ff; background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.5);
   border-radius: 5px; cursor: pointer; transition: background 0.15s;
@@ -254,10 +249,6 @@ html, body {
 .ord-slot b { font-size: 10px; color: var(--magenta); letter-spacing: 0.2em; }
 .ord-slot.filled { border-color: #34f5a1; }
 .ord-card { padding: 10px 16px; letter-spacing: 0.1em; }
-.kp-slot { width: 110px; padding: 8px; border: 1px dashed rgba(232, 230, 255, 0.3); border-radius: 5px; font-size: 10px; letter-spacing: 0.12em; }
-.kp-slot b { display: block; font-size: 28px; color: rgba(232, 230, 255, 0.3); }
-.kp-slot.got { border: 1px solid #34f5a1; }
-.kp-slot.got b { color: #34f5a1; }
 .kp-screen { font-size: 34px; letter-spacing: 0.2em; font-family: monospace; color: var(--cyan); margin: 10px 0; text-shadow: 0 0 12px var(--cyan); }
 .kp-pad { display: grid; grid-template-columns: repeat(3, 72px); gap: 8px; justify-content: center; }
 .kp-key { height: 48px; font-size: 16px; font-weight: 600; }
@@ -437,14 +428,6 @@ body:has(#panel:not(.hidden), #puzzle:not(.hidden), #inventory:not(.hidden), #jo
 .panel-choices button:disabled:hover { background: rgba(120, 120, 150, 0.08); }
 .panel-choices .asked .key { color: #34f5a1; }
 .panel-choices .asked-tag { margin-left: 8px; font-size: 10px; letter-spacing: 0.12em; color: #34f5a1; }
-/* Free questions to NOVA */
-#nova-ask { display: flex; gap: 6px; margin-top: 8px; }
-#nova-ask.hidden { display: none; }
-#nova-ask-input { flex: 1; min-width: 0; padding: 6px 10px; background: rgba(34, 211, 238, 0.07); border: 1px solid rgba(34, 211, 238, 0.45); border-radius: 6px; color: #e8e6ff; font: inherit; font-size: 13px; }
-#nova-ask-input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 10px rgba(34, 211, 238, 0.35); }
-#nova-ask-btn { padding: 4px 14px; }
-#panel-asked { margin: 0 0 5px; font-size: 12px; color: rgba(232, 230, 255, 0.6); font-style: italic; }
-#panel-asked.hidden { display: none; }
 /* Prompt over an object already inspected */
 #prompt-text .inspected { margin-left: 6px; font-size: 0.85em; letter-spacing: 0.08em; color: #34f5a1; }
 #prompt-text .inspected.open { color: #ffc857; }

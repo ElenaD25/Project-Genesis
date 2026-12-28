@@ -8,7 +8,7 @@ import { DotsPuzzle } from '../puzzles/puzzles/DotsPuzzle.js';
  * Callbacks: onHint(def), onClose(), onSolved(def)
  */
 export class PuzzleUI {
-  constructor({ root, submit, onHint, hintButton = () => ({ text: 'HINT (H)', cls: '' }), onClose, onSolved, getProfile, getSlots }) {
+  constructor({ root, submit, onHint, hintButton = () => ({ text: 'HINT (H)', cls: '' }), onClose, onSolved, getProfile }) {
     this.hintButton = hintButton;
     this.root = root;
     this.submit = submit;
@@ -16,10 +16,9 @@ export class PuzzleUI {
     this.onClose = onClose;
     this.onSolved = onSolved;
     this.getProfile = getProfile;
-    this.getSlots = getSlots;
     this.current = null;
     this._timers = [];
-    this.renderers = { sequence: this._sequence, order: this._order, dial: this._dial, keypad: this._keypad, switches: this._switches, combo: this._combo, choice: this._choice, cells: this._cells, dots: this._dots };
+    this.renderers = { sequence: this._sequence, order: this._order, dial: this._dial, switches: this._switches, combo: this._combo, choice: this._choice, cells: this._cells, dots: this._dots };
   }
 
   get isOpen() {
@@ -36,7 +35,7 @@ export class PuzzleUI {
       h(
         'div',
         { class: 'holo pz' },
-        h('div', { class: 'holo-tag' }, def.type === 'keypad' ? 'LOCK // EXIT' : 'PUZZLE'),
+        h('div', { class: 'holo-tag' }, 'PUZZLE'),
         def.rules ? h('ol', { class: 'pz-rules' }, def.rules.map((r) => h('li', {}, r))) : null,
         h('h2', {}, def.title),
         h('p', { class: 'pz-desc' }, def.description),
@@ -370,46 +369,6 @@ export class PuzzleUI {
     const connect = h('button', { class: 'btn small-btn', id: 'dots-connect', onclick: () => !this.locked && this._send([...line]).status === 'wrong' && ((line = []), draw()) }, 'CONNECT');
     const reset = h('button', { class: 'btn small-btn', id: 'dots-reset', onclick: () => ((line = []), this.setFeedback(''), draw()) }, 'CLEAR');
     this.body.append(board, count, h('div', { class: 'pz-row' }, reset, connect));
-    draw();
-  }
-
-  // ---- keypad (final exit) ----
-  _keypad(def) {
-    const len = def.config.length ?? 4;
-    let entry = '';
-    this.locked = false;
-    const screen = h('div', { class: 'kp-screen', id: 'kp-screen' });
-    const draw = () => (screen.textContent = entry.padEnd(len, '_').split('').join(' '));
-    const add = (d) => {
-      if (this.locked || entry.length >= len) return;
-      entry += d;
-      draw();
-    };
-    const enter = () => {
-      if (this.locked || entry.length !== len) return;
-      const res = this._send(entry);
-      if (res.status === 'wrong') {
-        entry = '';
-        draw();
-      }
-    };
-    const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => h('button', { class: 'kp-key', 'data-key': n, onclick: () => add(String(n)) }, n));
-    keys.push(
-      h('button', { class: 'kp-key', id: 'kp-clear', onclick: () => ((entry = ''), draw()) }, 'CLR'),
-      h('button', { class: 'kp-key', 'data-key': 0, onclick: () => add('0') }, 0),
-      h('button', { class: 'kp-key', id: 'kp-enter', onclick: enter }, 'ENTER'),
-    );
-    const slots = this.getSlots();
-    this.body.append(
-      h(
-        'div',
-        { class: 'kp-slots', id: 'kp-slots' },
-        slots.map((s) => h('div', { class: `kp-slot ${s.digit != null ? 'got' : ''}` }, h('b', {}, s.digit ?? '?'), h('span', {}, s.source))),
-      ),
-      h('p', { class: 'pz-small' }, 'The digits are not listed in code order. Work out the order yourself.'),
-      screen,
-      h('div', { class: 'kp-pad' }, keys),
-    );
     draw();
   }
 }

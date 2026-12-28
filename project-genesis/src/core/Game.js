@@ -17,22 +17,19 @@ import { HintManager, FREE_PER_ROOM, OFFER_SECONDS } from '../progression/HintMa
 import { CoinManager, HINT_COST, ROOM_REWARD } from '../progression/CoinManager.js';
 import { LivesManager } from '../progression/LivesManager.js';
 import { DifficultyManager } from '../progression/DifficultyManager.js';
-import { CodeCollectionManager } from '../progression/CodeCollectionManager.js';
 import { InventoryManager } from '../inventory/InventoryManager.js';
 import { JournalManager } from '../investigation/JournalManager.js';
 import { EvidenceManager } from '../investigation/EvidenceManager.js';
 import { DialogueManager } from '../narrative/DialogueManager.js';
-import { NovaChat } from '../narrative/NovaChat.js';
-import { resolveEnding } from '../narrative/EndingResolver.js';
 import { RoomProgress } from '../progression/RoomProgress.js';
 import { PuzzleManager } from '../puzzles/PuzzleManager.js';
 import { PuzzleRegistry } from '../puzzles/PuzzleRegistry.js';
 import { OBJECTIVE_SETS } from '../data/objectives.js';
 import { ROOMS } from '../data/rooms.js';
 import { ITEMS } from '../data/items.js';
-import { JOURNAL, CATEGORIES } from '../data/journal.js';
+import { JOURNAL, CATEGORIES, journalOfChapter } from '../data/journal.js';
 import { PUZZLES } from '../data/puzzles.js';
-import { LEVEL } from '../data/level.js';
+import { LEVEL, CHAPTERS, placeOf, sameRoom, chapterOf } from '../data/level.js';
 import { DIALOGUES } from '../data/dialogue.js';
 import { NovaVoice } from '../audio/NovaVoice.js';
 import { FigureBehind } from '../world/GlassShadow.js';
@@ -51,10 +48,16 @@ const NOTICED_KIND = [
   'Your eyes are tired. Look at something close for a moment. It helps.',
   'Nothing in the glass can hurt you. I am keeping watch.',
 ];
+// Chapter 2 (NOVA evasive, still no punishments): she notices the long look, denies it and moves the player on
+const NOTICED_EVASIVE = [
+  'There is nothing in the glass, Subject 07. Please continue.',
+  'Your attention keeps drifting to the windows. That has been noted.',
+  'Those rooms are empty. They have been empty for a long time.',
+];
 // What the prompt adds once the object was inspected (world/InteractionSystem.js draws the matching marker)
 const INSPECTED_TAG = { done: '   \u2713 INSPECTED', open: '   \u2713 INSPECTED \u00B7 STILL TO SOLVE' };
+const CHAPTER_END = '#chapter-end'; // the one-way prompt at the final exit (no next area)
 const KIND_MOOD = { angry: 'calm', cold: 'calm', lie: 'calm' }; // the faces NOVA does not show while she is kind
-import { ENDINGS } from '../data/endings.js';
 import { Sfx } from '../audio/Sfx.js';
 import { UIManager } from '../ui/UIManager.js';
 import { PuzzleUI } from '../ui/PuzzleUI.js';
@@ -90,7 +93,6 @@ export function knownIds() {
 }
 
 const WHISPER_GAP = 25; // seconds at least between two whispers
-const GLASS_LOOK = { range: 10, angle: 0.3, seconds: 1.5 }; // a look into the glass, after the exit opened
 const WHISPER_WAIT = 15; // seconds a whisper may wait for NOVA to finish before it is dropped
 const CALM = 15; // seconds of grace after the player gets control, before NOVA watches for staring at the glass
 
@@ -122,9 +124,7 @@ export class Game {
     this._calm = 0; // seconds before NOVA starts watching where the player looks
     this._whispered = -1e9; // when Subject 04 last whispered (ms)
     this._whisperIndex = {};
-    this._pending06 = null; // a whisper waiting for NOVA to finish: { text, until }
-    this._glassStare = 0;
-    this._glassAway = 0;
+    this._pending04 = null; // a whisper waiting for NOVA to finish: { text, until }
     this._returnMode = 'playing';
     this.transition = null;
     this.fadeEl = document.getElementById('fade');
@@ -152,7 +152,6 @@ export class Game {
 
     // Gameplay systems (all read through `state`)
     this.lives = new LivesManager({ bus: this.bus, state: this.state, max: MAX_LIVES });
-    this.codes = new CodeCollectionManager({ bus: this.bus, state: this.state, puzzles: PUZZLES, level: LEVEL });
     this.inventory = new InventoryManager({ bus: this.bus, state: this.state, items: ITEMS });
     this.journal = new JournalManager({ bus: this.bus, state: this.state, entries: JOURNAL });
     this.evidence = new EvidenceManager({ state: this.state, entries: JOURNAL });
@@ -167,22 +166,15 @@ export class Game {
       state: this.state,
       defs: PUZZLES,
       registry: PuzzleRegistry.withDefaults(),
-      ctx: { codes: this.codes },
+      ctx: {},
       getProfile: () => this.difficulty.profile,
     });
     this.roomProgress = new RoomProgress({ bus: this.bus, state: this.state, puzzles: PUZZLES, rooms: ROOMS });
     this.dialog = new DialogueManager({ bus: this.bus, state: this.state, dialogues: DIALOGUES, journal: this.journal, stern: !!LEVEL.novaPunishes });
-    this.chat = new NovaChat(); // free questions typed into a NOVA panel
     this.objectives = new ObjectiveManager({ bus: this.bus, state: this.state, set: OBJECTIVE_SETS[this.state.currentRoom] });
     this.coins = new CoinManager({ bus: this.bus, state: this.state });
     this.hints = new HintManager({ bus: this.bus, objectives: this.objectives, coins: this.coins, state: this.state, getProfile: () => this.difficulty.profile });
-    this.exit = new ExitController({
-      bus: this.bus,
-      state: this.state,
-      codes: this.codes,
-      level: LEVEL,
-      lock: ROOMS.exit.lock,
-    });
+    this.exit = new ExitController();
     this.sfx = new Sfx();
     this.sfx.setVolume(this.settings.volume);
     this.sfx.setMuted(this.settings.muted);
@@ -215,7 +207,7 @@ export class Game {
       onSettings: (s) => this.applySettings(s),
       onPanelAction: () => this.beginPanelPuzzle(),
       onChoice: (i) => this.chooseDialogue(i),
-      onAsk: (text) => this.askNova(text),
+      onNextChapter: () => this.startNextChapter(),
     });
     const listVoices = () => this.ui.setVoices(this.voice.voiceNames(), this.settings.voiceName);
     listVoices();
@@ -255,7 +247,6 @@ export class Game {
       onClose: () => this.closePuzzle(),
       onSolved: (def) => this.puzzleSolved(def),
       getProfile: () => this.difficulty.profile,
-      getSlots: () => this.codes.slots(),
     });
     this.inventoryUI = new InventoryUI({ root: this.ui.el.inventory, getItems: () => this.inventory.list() });
     this.journalUI = new JournalUI({
@@ -305,8 +296,10 @@ export class Game {
     this.interaction = new InteractionSystem({ scene: this.scene, bus: this.bus, room: this.room, statusOf: (it) => this._inspectStatus(it) });
     this.interaction.locked = false;
     this.exit.setRoom(this.room);
+    this.dialog.stern = !this._novaKind; // a cold face for unwanted answers, only where NOVA is no longer kind
     this.objectives.setSet(OBJECTIVE_SETS[this.state.currentRoom]);
     this.roomProgress.check(this.state.currentRoom); // repairs a save made between the last solve and the flag
+    this._checkLogicalRooms();
     this._syncWorld();
   }
 
@@ -331,10 +324,10 @@ export class Game {
     for (const it of room.interactables) if (it.def.appearsWith) it.enabled = this.state.getFlag(it.def.appearsWith);
     for (const fc of data.flagColors ?? []) if (this.state.getFlag(fc.flag)) room.setPropColor(fc.prop, fc.color);
     if (data.door && this.state.getFlag(data.door.openFlag)) room.door?.openInstant();
-    const solved = this.state.getFlag(`room.${data.id}.solved`) || this.state.getFlag(LEVEL.exitFlag);
+    const solved = this._finalExitOpen(data) || this.state.getFlag(`room.${data.id}.solved`);
     if (data.corridor?.status) room.setPropColor(data.corridor.status, solved ? 0x34f5a1 : 0xff3b6b);
     if (solved) this.exit.openDoor(true);
-    if (solved && data.next && this.state.getFlag(`room.${data.id}.solved`)) this.state.setFlag(`room.${data.id}.exitOpen`, true); // restored open
+    if (this.state.getFlag(`room.${data.id}.solved`)) this.state.setFlag(`room.${data.id}.exitOpen`, true); // restored open
     for (const key of this.state.effects) {
       if (key.startsWith('puzzle:')) this._runEffects(PUZZLES[key.slice(7)]?.effects, null, true);
       else if (key.endsWith('#v')) {
@@ -345,7 +338,6 @@ export class Game {
         if (it) this._runEffects(it.def.effects, it, true);
       }
     }
-    this.exit.refresh();
   }
 
   /** Things that only appear once `flag` is set (what Subject 04 left behind, after the player chose to stay). */
@@ -362,8 +354,8 @@ export class Game {
 
   _countNotes() {
     const { list, found } = this._notes();
-    const all = `s6.${this.room.data.id}.all`;
-    if (found) this.state.setFlag('s6.found', true); // NOVA can tell, at the very end
+    const all = `s04.${this.room.data.id}.all`;
+    if (found) this.state.setFlag('s04.found', true); // NOVA can tell, at the very end
     if (list.length && found === list.length && !this.state.getFlag(all)) {
       this.state.setFlag(all, true);
       this.ui.hud.toast(`SUBJECT 04 \u2014 ${found} of ${found} found here. Kept for Chapter 2.`, 'good', 6000);
@@ -384,34 +376,42 @@ export class Game {
     const lines = this.room.data.whispers;
     if (!lines?.length || this.room.data.gentle || this.mode !== 'playing' || performance.now() - this._whispered < WHISPER_GAP * 1000) return;
     const i = (this._whisperIndex[room] = ((this._whisperIndex[room] ?? -1) + 1) % lines.length);
-    this._say06(lines[i]);
+    this._say04(lines[i]);
   }
 
   /** Subject 04 speaks only when NOVA is silent: otherwise the whisper waits (a while) until she has finished. */
-  _say06(text, { keep = false } = {}) {
+  _say04(text, { keep = false } = {}) {
     this._whispered = performance.now();
     if (this.voice.speaking || this.mode !== 'playing') {
       // `keep`: an important line (after staying) waits as long as it takes; a passing whisper only a while
-      this._pending06 = { text, keep, until: keep ? Infinity : performance.now() + WHISPER_WAIT * 1000 };
+      this._pending04 = { text, keep, until: keep ? Infinity : performance.now() + WHISPER_WAIT * 1000 };
       return;
     }
-    this._pending06 = null;
+    this._pending04 = null;
     this.ui.hud.toast(`\u201C${text}\u201D`, 'whisper', 6000);
     this.sfx.whisper();
     this.voice.whisper(text);
   }
 
+  /** NOVA's reaction to evidence the player just found: said once the player is back in control and she is quiet. */
+  _pendingNova() {
+    if (!this._novaLater || this.voice.speaking || this.mode !== 'playing' || this.transition) return;
+    const line = this._novaLater;
+    this._novaLater = null;
+    this._nova(line, 7500);
+  }
+
   /** A waiting whisper, once NOVA is quiet and the player is back in control. Dropped if it has waited too long. */
   _pendingWhisper() {
-    const p = this._pending06;
+    const p = this._pending04;
     if (!p) return;
-    if (performance.now() > p.until) this._pending06 = null;
-    else if (!this.voice.speaking && this.mode === 'playing') this._say06(p.text, { keep: p.keep });
+    if (performance.now() > p.until) this._pending04 = null;
+    else if (!this.voice.speaking && this.mode === 'playing') this._say04(p.text, { keep: p.keep });
   }
 
   /** The player walks on without staying: Subject 04 falls silent (voice, breath and the words on screen). */
-  _hush06() {
-    this._pending06 = null;
+  _hush04() {
+    this._pending04 = null;
     this.voice.stopWhisper();
     this.sfx.stopWhisper();
     for (const el of document.querySelectorAll('#toasts .toast.whisper')) el.remove();
@@ -419,12 +419,14 @@ export class Game {
 
   /** The player chose to stay at the one-way door (only offered once per room): Subject 04's things show up here. */
   _stayed() {
-    const { list } = this._notes();
-    const flag = `stay.${this.room.data.id}`;
-    if (this.state.getFlag(flag)) return;
+    const at = placeOf(this.room.data.id);
+    const roomId = at?.room.id ?? this.room.data.id;
+    const flag = `stay.${roomId}`;
+    const { total } = this._roomNotes(roomId);
+    if (!total || this.state.getFlag(flag)) return; // nothing hidden here (Chapter 1): there is no "stay" to remember
     this.state.setFlag(flag, true);
-    if (!list.length) return;
-    this._say06(`You stayed. Good. I left ${list.length} things for you here. Look low.`, { keep: true });
+    const where = at && at.room.areas.length > 1 ? 'in these rooms. You can walk back' : 'here';
+    this._say04(`You stayed. Good. I left ${total === 1 ? 'something' : `${total} things`} for you ${where}. Look closely at the walls.`, { keep: true });
   }
 
   /** One-time world reactions (drawer slides, chip vanishes, panel opens...). `instant` = restoring a save. */
@@ -434,6 +436,7 @@ export class Game {
       else if (e.type === 'hideProp') this.room.setPropVisible(e.id, false);
       else if (e.type === 'setPropColor') this.room.setPropColor(e.id, e.color);
       else if (e.type === 'disable' && interactable) interactable.enabled = false;
+      else if (e.type === 'setCollider') this.room.setColliderEnabled(e.id, e.enabled); // e.g. the booth door, once open
       else if (e.type === 'giveItem' && !instant) this.inventory.add(e.id);
     }
   }
@@ -445,13 +448,34 @@ export class Game {
     this.bus.emit('effects:applied', { key });
   }
 
+  /** "ROOM 1/2 · RECEPTION ROOM": the logical room of the chapter, then the area the player is in. */
+  _roomLabel(id = this.room.data.id) {
+    const at = placeOf(id);
+    return at ? `ROOM ${at.roomIndex + 1}/${at.chapter.rooms.length} \u00B7 ${ROOMS[id].name}` : ROOMS[id].name;
+  }
+
+  /** Subject 04's hiding places of a whole logical room (all its areas), and how many were opened. */
+  _roomNotes(roomId) {
+    const list = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => i.appearsWith === `stay.${roomId}`));
+    return { total: list.length, found: list.filter((i) => this.state.getFlag(i.setsFlag)).length };
+  }
+
+  /** A logical room is solved once every area of it is. */
+  _checkLogicalRooms() {
+    for (const chapter of CHAPTERS) {
+      for (const r of chapter.rooms) {
+        const done = r.areas.every((a) => this.state.getFlag(`room.${a}.solved`));
+        if (done && !this.state.getFlag(`room.${r.id}.solved`)) this.state.setFlag(`room.${r.id}.solved`, true);
+      }
+    }
+  }
+
   _refreshHud() {
     const hud = this.ui.hud;
-    hud.setRoom(this.room.data.name);
+    hud.setRoom(this._roomLabel());
     hud.setObjectives(this.objectives.snapshot());
     hud.setLives(this.state.lives, MAX_LIVES);
     hud.setCoins(this.coins.coins);
-    hud.setCode(this.codes.count, this.codes.total);
     hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
   }
 
@@ -464,9 +488,10 @@ export class Game {
     this.bus.on('interaction:activated', ({ interactable }) => this._onInteract(interactable));
 
     this.bus.on('state:flag', ({ key }) => {
+      if (/^room\.\w+\.solved$/.test(key)) this._checkLogicalRooms();
       for (const fc of this.room.data.flagColors ?? []) if (fc.flag === key) this.room.setPropColor(fc.prop, fc.color);
       this._showAppearing(key);
-      if (key.startsWith('s6.note.')) this._countNotes();
+      if (key.startsWith('s04.note.')) this._countNotes();
       if (key === `corridor.${this.room.data.id}.entered`) {
         const id = this.room.data.id;
         const solved = this.state.getFlag(`room.${id}.solved`);
@@ -515,28 +540,28 @@ export class Game {
     // "Inspection complete" only once every task of the room is done AND the way to the next room has opened
     this.bus.on('exit:opened', () => {
       const d = this.room.data;
-      if (!d.next || !this.state.getFlag(`room.${d.id}.solved`) || this.state.getFlag(`room.${d.id}.exitOpen`)) return;
+      if (!this.state.getFlag(`room.${d.id}.solved`) || this.state.getFlag(`room.${d.id}.exitOpen`)) return;
       this.state.setFlag(`room.${d.id}.exitOpen`, true);
-      hud.banner('INSPECTION COMPLETE', `Every task here is done. The way to the ${ROOMS[d.next].name} is open.`, 5200);
-      this.voice.say(`Inspection complete, Subject 07. The way to the ${ROOMS[d.next].name} is open.`);
+      if (!d.next) {
+        // The last room of a chapter: its exit leads out of the chapter
+        hud.banner('INSPECTION COMPLETE', 'Every task in this room is done. The way out is open.', 5200);
+        this.voice.say('Inspection complete, Subject 07. The way out is open.');
+      } else if (sameRoom(d.id, d.next)) {
+        // The first area of a two-area room: the room goes on, so its inspection is not complete yet
+        hud.banner('AREA CLEARED', `Every task in this area is done. The way on to the ${ROOMS[d.next].name} is open.`, 5200);
+        this.voice.say(`Area cleared, Subject 07. The way on to the ${ROOMS[d.next].name} is open.`);
+      } else {
+        hud.banner('INSPECTION COMPLETE', `Every task in this room is done. The way to the ${ROOMS[d.next].name} is open.`, 5200);
+        this.voice.say(`Inspection complete, Subject 07. The way to the ${ROOMS[d.next].name} is open.`);
+      }
       this.sfx.chime();
     });
 
     // --- Puzzles, rewards, lives ---
     this.bus.on('puzzle:completed', ({ id, def }) => {
       this._applyOnce(`puzzle:${id}`, def.effects, null);
-      if (id !== LEVEL.exitPuzzle) {
-        hud.toast(`PUZZLE SOLVED \u2014 ${def.title}`, 'good');
-        this.sfx.complete();
-      }
-    });
-    this.bus.on('code:digit', ({ digit, source, count, total }) => {
-      hud.setCode(count, total);
-      hud.toast(`DIGIT RECOVERED: ${digit} \u2014 ${source}`, 'good', 6500);
-      this.sfx.digit();
-    });
-    this.bus.on('puzzles:solved', () => {
-      this._nova('All five digits are on record. Their order is not.', 6500);
+      hud.toast(`PUZZLE SOLVED \u2014 ${def.title}`, 'good');
+      this.sfx.complete();
     });
     this.bus.on('puzzle:wrong', () => this.sfx.error());
     this.bus.on('puzzle:forgiven', () => this._nova('The first mistake is free. No life was lost.'));
@@ -552,6 +577,7 @@ export class Game {
     });
     this.bus.on('journal:added', ({ def }) => {
       hud.toast(`JOURNAL UPDATED \u2014 ${def.title}`, 'info', 4500);
+      if (def.nova) this._novaLater = def.nova; // she reacts once the player is back in control (_pendingNova)
       hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
     });
     this.bus.on('journal:read', () => hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount }));
@@ -646,12 +672,13 @@ export class Game {
   _onInteract(interactable) {
     const def = interactable.def;
     const hud = this.ui.hud;
+    if (def.back) return this.changeRoom(def.back, { back: true }); // the passage back to the previous area of this room
     this.mode = 'panel';
     this.interaction.locked = true;
     hud.setPrompt(null);
     this._releasePointer(); // the panel has clickable buttons (puzzle, answers); keys E / F / 1-3 work too
 
-    // 1. An item that is used here (the access chip at the exit lock, the service key on the archive)
+    // 1. An item that is used here (half a keycard at the hidden compartment of the Observation Wing)
     const u = def.uses;
     if (u && !this.state.getFlag(u.flag) && this.inventory.has(u.item) && !this.inventory.isUsed(u.item)) {
       this.inventory.use(u.item, def.id);
@@ -661,9 +688,22 @@ export class Game {
       hud.setBadges({ items: this.state.inventory.length, unread: this.journal.unreadCount });
     }
 
+    // 1a. A cabinet or drawer: it opens while its panel is open and closes after (a locked one only rattles)
+    if (def.opens) {
+      const locked = !!def.opens.lockedUntil && !this.state.getFlag(def.opens.lockedUntil);
+      this.room.operate(def.opens, true, { locked });
+      if (locked) this.sfx.blip();
+    }
+
+    // 1b. The life-sign scan: once every system it needs is online, it runs instead of the plain panel
+    if (def.scan && !this.state.getFlag(def.scan.flag) && def.scan.requires.every((f) => this.state.getFlag(f))) {
+      this.state.setFlag(`seen.${this.room.data.id}.${def.id}`, true);
+      return this._runScan(def);
+    }
+
     // 2. What the panel says (decided before this interaction's own flag is set)
     const rp = this.roomProgress.progress(this.room.data.id);
-    const tokens = { ...this.objectives.counts(), left: rp.total - rp.done, digits: this.codes.count, digitTotal: this.codes.total };
+    const tokens = { ...this.objectives.counts(), left: rp.total - rp.done };
     const content = resolveContent(def, (f) => this.state.getFlag(f), tokens);
     const ex = content.extras ?? {};
 
@@ -679,7 +719,6 @@ export class Game {
 
     // 4. A conversation behind this object?
     this.panelPuzzle = null;
-    this._novaPanel = null;
     if (def.dialogue) {
       const view = this.dialog.begin(def.dialogue, { intro: content.lines });
       if (view) {
@@ -695,18 +734,62 @@ export class Game {
     if (pdef && !this.puzzles.isCompleted(pdef.id)) {
       const chk = this.puzzles.check(pdef.id);
       if (chk.ok) {
-        action = { label: pdef.exit ? 'ENTER CODE' : `BEGIN: ${pdef.title.toUpperCase()}` };
+        action = { label: `BEGIN: ${pdef.title.toUpperCase()}` };
         this.panelPuzzle = pdef.id;
-      } else if (chk.message && !(pdef.exit && !this.state.getFlag('exit.powered'))) {
+      } else if (chk.message) {
         content.lines.push(chk.message);
       }
     }
 
     const nova = content.title === 'NOVA';
-    this._novaPanel = nova ? { tag: content.tag, action } : null; // kept for the free questions
-    this.ui.showPanel({ ...content, action, novaLines: nova, ask: nova });
+    this.ui.showPanel({ ...content, action, novaLines: nova });
     if (nova) this._speakPanel(content.lines);
     this.sfx.interact();
+  }
+
+  /**
+   * The scan shows its steps one after another (data: interactable.scan.steps, each at its own second): the presence
+   * that is detected, the correction, then NOVA. Closing the panel early still completes it.
+   */
+  _runScan(def) {
+    this._scan = { def, t: 0, next: 0 };
+    this.sfx.interact();
+    this._stepScan(0);
+  }
+
+  _stepScan(dt) {
+    const sc = this._scan;
+    if (!sc) return;
+    sc.t += dt;
+    const steps = sc.def.scan.steps;
+    while (sc.next < steps.length && sc.t >= steps[sc.next].at) {
+      const st = steps[sc.next++];
+      if (st.nova) return this._finishScan();
+      this.ui.showPanel({ tag: sc.def.content.tag, title: st.title, lines: st.lines });
+      if (st.alarm) {
+        this.sfx.error();
+        this.room.shadow?.reveal?.(st.alarm); // there she is, clearly, for a moment
+      }
+      if (st.glitch) {
+        this.sfx.glitch();
+        this.ui.glitch();
+        this.room.shadow?.vanish(12);
+      }
+    }
+  }
+
+  _finishScan(closing = false) {
+    const sc = this._scan;
+    if (!sc) return;
+    this._scan = null;
+    const s = sc.def.scan;
+    const line = s.steps.find((st) => st.nova)?.nova;
+    this.state.setFlag(s.flag, true); // completes the scan task: the room is solved and its exit opens
+    if (s.journal) this.journal.add(s.journal);
+    if (this.mode === 'panel' && line && !closing) {
+      this.ui.showPanel({ tag: 'NOVA', title: 'NOVA', lines: [line], mood: 'cold', novaLines: true });
+      this._speakPanel([line], 'cold');
+    } else if (line) this._novaLater = line; // said as soon as the player is back in control
   }
 
   /** 'new' (never inspected), 'open' (inspected, its puzzle or item use still to do) or 'done'. */
@@ -715,6 +798,7 @@ export class Game {
     if (!this.state.getFlag(`seen.${this.room.data.id}.${def.id}`)) return 'new';
     if (def.puzzle && PUZZLES[def.puzzle] && !this.puzzles.isCompleted(PUZZLES[def.puzzle].id)) return 'open';
     if (def.uses && !this.state.getFlag(def.uses.flag)) return 'open';
+    if (def.scan && !this.state.getFlag(def.scan.flag)) return 'open';
     return 'done';
   }
 
@@ -731,12 +815,22 @@ export class Game {
     if (!this.voice.active) this.ui.face.mime(lines.join(' ').length * 0.045);
   }
 
-  /** NOVA can be stern only where the chapter allows it. In Chapter 1 she is kind everywhere (data/level.js). */
-  get _novaKind() {
-    return !LEVEL.novaPunishes || !!this.room?.data.gentle;
+  /** The chapter of the room the player is in (data/level.js CHAPTERS). */
+  get _chapter() {
+    return chapterOf(this.room?.data.id ?? this.state.room);
   }
 
-  _showDialogue(view, { asked = null } = {}) {
+  /** Chapter 1: NOVA is kind everywhere. Chapter 2: kind in the Transfer Corridor (`novaKind`), then evasive. */
+  get _novaKind() {
+    return this._chapter.nova === 'kind' || !!this.room?.data.gentle || !!this.room?.data.novaKind;
+  }
+
+  /** NOVA punishes only where the chapter allows it: in neither Chapter 1 nor Chapter 2 (exploring is never punished). */
+  get _novaPunishes() {
+    return !!this._chapter.punishes && !!LEVEL.novaPunishes && !this.room?.data.gentle;
+  }
+
+  _showDialogue(view) {
     // While NOVA is kind: no cold, angry or evasive face, and no "unexpected answer" alarm, however the player answers
     const kind = this._novaKind;
     const mood = kind ? (KIND_MOOD[view.mood] ?? view.mood) : view.mood;
@@ -750,33 +844,8 @@ export class Game {
       reaction: kind && view.reaction === 'unexpected' ? null : view.reaction,
       mood,
       novaLines: true,
-      ask: true,
-      asked,
     });
     this._speakPanel(view.lines, view.reaction === 'unexpected' && !kind ? 'cold' : 'calm');
-  }
-
-  /**
-   * A free question typed into a NOVA panel (narrative/NovaChat.js). NOVA answers kindly; the conversation's own
-   * answers stay on offer below. Nothing asked here is recorded: no choice, no punishment, no hint used.
-   */
-  askNova(text) {
-    if (this.mode !== 'panel' || this.leaveOffer || !(this.dialog.active || this._novaPanel)) return;
-    const reply = this.chat.reply(text, {
-      room: this.room.data.id,
-      roomName: this.room.data.name,
-      task: this.objectives.active()?.title ?? null,
-      coins: this.state.coins,
-      freeLeft: this.hints.freeLeft,
-      getFlag: (f) => this.state.getFlag(f),
-    });
-    if (!reply) return;
-    this.sfx.blip();
-    const asked = text.trim().slice(0, 140);
-    const view = this.dialog.active ? this.dialog.view() : null;
-    if (view) return this._showDialogue({ ...view, lines: reply.lines, mood: reply.mood, reaction: null }, { asked });
-    this.ui.showPanel({ tag: this._novaPanel.tag, title: 'NOVA', lines: reply.lines, action: this._novaPanel.action, mood: reply.mood, novaLines: true, ask: true, asked });
-    this._speakPanel(reply.lines);
   }
 
   /** Picks answer `index` (0-based) of the open conversation. */
@@ -787,9 +856,10 @@ export class Game {
     if (view) {
       this._showDialogue(view);
       if (view.reaction === 'unexpected' && !this._novaKind) {
+        // Evasive NOVA: the answer she did not want gets a short glitch. Only a chapter that allows it punishes too
         this.sfx.glitch();
         this.ui.glitch();
-        this.punish.strike(view.topic); // begins when the panel is closed
+        if (this._novaPunishes) this.punish.strike(view.topic); // begins when the panel is closed
         if (view.mood === 'lie' || view.mood === 'angry') this.room.shadow?.vanish(8); // "there is nothing there"
       } else this.sfx.blip();
     }
@@ -846,7 +916,9 @@ export class Game {
     this.state.reset();
     this._resetRuntime();
     this.buildLevel();
-    this.save.captureCheckpoint();
+    this.state.setFlag(`room.${placeOf(this.state.room)?.room.id}.entered`, true);
+    this.state.setFlag(`room.${this.state.room}.arrived`, true);
+    this.save.captureCheckpoint(); // Room 1's checkpoint
     this.save.flush();
     this._refreshHud();
     this._playIntro();
@@ -874,7 +946,7 @@ export class Game {
         this.cameraCtl.yaw = HANDOVER.yaw;
         this.cameraCtl.pitch = 0;
         this._enterPlay(document.pointerLockElement !== this.canvas);
-        this._nova('Welcome, Subject 07. Four items in this room need your attention. Press H for guidance.', 7000);
+        this._nova('Welcome, Subject 07. Three items in this room need your attention. Press H for guidance.', 7000);
         this.save.scheduleSave();
       },
     });
@@ -895,11 +967,11 @@ export class Game {
     this.buildLevel();
     if (!this.save.checkpoint) this.save.captureCheckpoint();
     this._refreshHud();
-    const finished = this.state.lives <= 0 || !!this.state.ending; // exit open but not walked through yet: back to the walk
+    const finished = this.state.lives <= 0 || this._chapterOver(); // exit open but not walked through yet: back to the walk
     this._enterPlay(!finished); // a finished game shows a clickable screen: never capture the mouse
     this.ui.hud.toast('Game loaded. Progress is saved automatically.', 'info', 3500);
     if (this.state.lives <= 0) this._gameOver();
-    else if (finished) this._showEnding();
+    else if (finished) this._showChapterEnd();
     return true;
   }
 
@@ -915,8 +987,9 @@ export class Game {
     this.stuck = 0;
     this.transition = null;
     this.dialog.reset();
-    this.chat.reset();
     this.punish.reset();
+    this._novaLater = null;
+    this._scan = null;
     if (this.fadeEl) this.fadeEl.style.opacity = '0';
     this.ui.hud.setLetterbox(false);
     for (const k of ['panel', 'puzzle', 'inventory', 'journal', 'gameover', 'ending', 'pause']) {
@@ -924,27 +997,25 @@ export class Game {
     }
   }
 
-  /** Back to the start of the current area (its checkpoint) with full lives. Hints are not reset; the assistance profile is kept. */
+  /**
+   * Try again after a game over: the game resumes exactly where the last autosave was (room, position, puzzles, items,
+   * journal, choices, coins), with full lives. The checkpoint of the logical room is only a fallback if that save
+   * cannot be read.
+   */
   retry() {
-    const cp = this.save.checkpoint;
-    // Kept through a Retry: stats, assistance, and the Genesis coins with their log (no coin is earned or refunded twice)
-    const keep = { stats: this.state.stats, difficulty: this.state.difficulty, coins: this.state.coins, coinLog: this.state.coinLog };
-    if (cp) this.state.hydrate({ ...cp, stats: { ...keep.stats, retries: keep.stats.retries + 1 }, difficulty: keep.difficulty, coins: keep.coins, coinLog: keep.coinLog });
-    else {
-      this.state.reset();
-      this.state.stats = { ...keep.stats, retries: keep.stats.retries + 1 };
-      this.state.difficulty = keep.difficulty;
-      this.state.coins = keep.coins;
-      this.state.coinLog = keep.coinLog;
-    }
+    const stats = this.state.stats;
+    this.save.flush();
+    const res = this.save.load();
+    if (res.ok) this.state.hydrate(res.progress);
+    else if (this.save.checkpoint) this.state.hydrate(this.save.checkpoint);
+    this.state.stats = { ...stats, retries: stats.retries + 1 };
     this.state.lives = MAX_LIVES;
-    this.state.position = null;
     this._resetRuntime();
     this.buildLevel();
     this._refreshHud();
     this.save.flush();
     this._enterPlay();
-    this._nova('Evaluation resumed, Subject 07.', 4500);
+    this._nova('Evaluation resumed, Subject 07. Your progress is intact.', 4500);
   }
 
   _gameOver() {
@@ -956,36 +1027,8 @@ export class Game {
     this.ui.hud.setLetterbox(false);
     this._releasePointer();
     this.ui.showGameOver(true, {
-      detail: 'All lives were used. You can try again from the start of this area \u2014 earlier areas stay solved, and what you have learned stays with you.',
+      detail: 'All lives were used. Try again from where you were: everything you found and solved is kept, and your lives are restored.',
     });
-    this.save.flush();
-  }
-
-  /** The final screen. The ending comes from the narrative state (evidence, restricted files, choices): never random. */
-  _showEnding() {
-    this._closeOverlays();
-    this.mode = 'ending';
-    this.cutscene = null;
-    this.ui.hud.setLetterbox(false);
-    this._releasePointer();
-    if (!this.state.ending) {
-      this.state.ending = resolveEnding(this.state.narrative);
-      this.bus.emit('ending:set', { ending: this.state.ending });
-    }
-    this.state.completed = true;
-    const s = Math.floor(this.state.stats.playSeconds);
-    const ending = ENDINGS[this.state.ending];
-    this.voice.stop();
-    this.voice.converse(ending.lines.filter((l, i) => i === 0 || l.startsWith('NOVA:')));
-    this.ui.showEnding(true, ending, [
-      ['Lives remaining', `${this.state.lives} / ${MAX_LIVES}`],
-      ['Puzzles solved', this.puzzles.completedCount],
-      ['Hints used', Object.values(this.state.puzzles).reduce((n, p) => n + (p.hints ?? 0), 0)],
-      ['Genesis coins', this.coins.coins],
-      ['Optional evidence', `${this.state.narrative.evidence.length} / ${this.evidence.totalOptional}`],
-      ['Left by Subject 04 (for Chapter 2)', `${this.state.inventory.filter((id) => ITEMS[id]?.chapter2).length} / ${Object.values(ITEMS).filter((i) => i.chapter2).length}`],
-      ['Time', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`],
-    ]);
     this.save.flush();
   }
 
@@ -1020,8 +1063,8 @@ export class Game {
     const peek = this.save.peek();
     if (peek.ok) {
       const p = peek.progress;
-      const digits = Object.keys(p.digits).length;
-      this.ui.setContinue(`Saved game \u2014 ${ROOMS[p.room]?.name ?? ''} \u00B7 ${digits}/${this.codes.total} digits \u00B7 ${p.lives} lives`);
+      const ch = chapterOf(p.room);
+      this.ui.setContinue(`Saved game \u2014 Chapter ${ch.number} \u00B7 ${ROOMS[p.room]?.name ?? ''} \u00B7 ${p.lives} lives`);
     } else {
       this.ui.setContinue(null);
       if (peek.recovered) this.ui.$('menu-save-info').textContent = 'The saved game could not be read and was set aside. Start a new game.';
@@ -1059,6 +1102,7 @@ export class Game {
   }
 
   closePanel() {
+    if (this._scan) this._finishScan(true); // the scan completes even when its panel is closed early
     if (this.leaveOffer) {
       // Closing the warning (button, E or ESC) means "stay": step back from the door so the player is not carried through it
       const d = this.room.data;
@@ -1067,6 +1111,7 @@ export class Game {
       this._stayed();
     }
     this.leaveOffer = null;
+    this.room?.closeAll(); // cabinet doors swing shut, drawers slide back
     this.dialog.close();
     this.voice.stopConversation();
     this.ui.hidePanel();
@@ -1103,6 +1148,7 @@ export class Game {
   }
 
   closePuzzle() {
+    this.room?.closeAll();
     this.puzzleUI.close();
     this.currentPuzzle = null;
     this.interaction.locked = false;
@@ -1121,7 +1167,9 @@ export class Game {
   puzzleSolved(def) {
     if (this.mode !== 'puzzle') return;
     this.closePuzzle();
-    if (def.exit) this._startCutscene('final');
+    // The lock just opened: the cabinet or drawer it kept shut swings open for a moment, then closes again
+    const it = this.room.interactables.find((i) => i.def.puzzle === def.id && i.def.opens);
+    if (it) this.room.operate(it.def.opens, true, { closeAfter: 2.5 });
   }
 
   openInventory() {
@@ -1158,39 +1206,25 @@ export class Game {
 
   // ------------------------------------------------------------------ cutscenes
 
-  /** 'door': camera turns to the room's north door and it slides open. 'final': both doors open, then the ending plays. */
+  /** 'door': camera turns to the room's north door and it slides open. */
   _startCutscene(kind) {
     const d = this.room.data;
     const door = d.door;
     const hd = d.size.d / 2;
     const p = this.player.position;
-    if (kind === 'door') {
-      const hw = d.size.w / 2;
-      this.cutscene = {
-        kind,
-        t: 0,
-        dur: 4.6,
-        unlockAt: 1.0,
-        unlocked: false,
-        yaw: Math.atan2(-(door.x - p.x), -(-hd - p.z)),
-        // Establishing shot: a spot inside the room with a clear view of the door
-        vantage: new THREE.Vector3(Math.min(hw - 1, door.x + 4.5), 1.9, -hd + 5),
-        look: new THREE.Vector3(door.x, 1.4, -hd),
-      };
-      this.ui.hud.banner('DOOR UNLOCKED', d.inspectedMessage ?? 'The door is unlocked.', 5200);
-    } else {
-      const zEnd = -hd - 0.3 - d.corridor.depth;
-      this.cutscene = {
-        kind,
-        t: 0,
-        dur: 4.2,
-        unlockAt: 0.5,
-        unlocked: false,
-        yaw: Math.atan2(-(door.x - p.x), -(zEnd - p.z)),
-        vantage: null,
-      };
-      this.ui.hud.banner('AUTHORIZATION ACCEPTED', 'The exit is open', 4000);
-    }
+    const hw = d.size.w / 2;
+    this.cutscene = {
+      kind,
+      t: 0,
+      dur: 4.6,
+      unlockAt: 1.0,
+      unlocked: false,
+      yaw: Math.atan2(-(door.x - p.x), -(-hd - p.z)),
+      // Establishing shot: a spot inside the room with a clear view of the door
+      vantage: new THREE.Vector3(Math.min(hw - 1, door.x + 4.5), 1.9, -hd + 5),
+      look: new THREE.Vector3(door.x, 1.4, -hd),
+    };
+    this.ui.hud.banner('DOOR UNLOCKED', d.inspectedMessage ?? 'The door is unlocked.', 5200);
     this.mode = 'cutscene';
     this.input.clear();
     this.interaction.locked = true;
@@ -1219,69 +1253,89 @@ export class Game {
     this.cameraCtl.pitch += (-0.1 - this.cameraCtl.pitch) * k;
     if (!c.unlocked && c.t >= c.unlockAt) {
       c.unlocked = true;
-      if (c.kind === 'door') this.room.door.unlock();
-      else {
-        this.room.door.unlock();
-        this.exit.openDoor(false);
-      }
+      this.room.door.unlock();
     }
     if (c.t >= c.dur) {
-      const kind = c.kind;
       this.cutscene = null;
       this.ui.hud.setLetterbox(false);
-      if (kind === 'final') {
-        this._exitOpened();
-      } else {
-        this.mode = 'playing';
-        this.interaction.locked = false;
-      }
+      this.mode = 'playing';
+      this.interaction.locked = false;
     }
   }
 
-  /**
-   * Chapter 1 is over: the exit stands open and the player walks out on their own. This is the one moment NOVA stops
-   * guarding the glass: the figure is gone, and if the player still looks for it there, she calms them (dlg.glass-calm).
-   */
-  _exitOpened() {
-    this.mode = 'playing';
-    this.interaction.locked = false;
-    this.input.clear();
-    this._requestLock();
-    this.ui.hud.banner('THE EXIT IS OPEN', 'Walk through the door at the end of the corridor when you are ready', 5200);
+  /** Through the open exit at the end of a chapter: its chapter-complete screen. */
+  _leaveChapter() {
+    if (this.mode !== 'playing') return;
+    const at = placeOf(this.room.data.id);
+    this.state.setFlag(`room.${this.room.data.id}.exited`, true);
+    if (this.state.getFlag(`room.${this.room.data.id}.solved`)) this.coins.rewardRoom(this.room.data.id); // the last room is cleared too
+    if (at) {
+      this.state.setFlag(`room.${at.room.id}.done`, true);
+      this.state.setFlag(`chapter.${at.chapter.id}.done`, true);
+    }
+    this._showChapterEnd();
+  }
+
+  /** Is the chapter the player is in already over (its end screen is what a loaded game shows)? */
+  _chapterOver() {
+    return this.state.getFlag(`chapter.${this._chapter.id}.done`);
+  }
+
+  /** The chapter-complete screen (data/level.js `end`), with what was found in this chapter. */
+  _showChapterEnd() {
+    const ch = this._chapter;
+    this._closeOverlays();
+    this.mode = 'ending';
+    this.cutscene = null;
+    this.ui.hud.setLetterbox(false);
+    this._releasePointer();
+    this.voice.stop();
+    this.voice.converse(ch.end.lines.filter((l, i) => i === 0 || l.startsWith('NOVA:')));
+    const areas = new Set(ch.rooms.flatMap((r) => r.areas));
+    const puzzles = Object.values(PUZZLES).filter((p) => areas.has(p.room) && p.mandatory !== false);
+    const evidence = journalOfChapter(ch.id).filter((e) => e.optional);
+    const left = Object.values(ITEMS).filter((i) => i.s04 === ch.id);
+    const next = CHAPTERS[CHAPTERS.indexOf(ch) + 1];
+    const s = Math.floor(this.state.stats.playSeconds);
+    this.ui.showEnding(true, { id: ch.number, tag: ch.end.tag, title: ch.end.title, lines: ch.end.lines, teaser: ch.end.teaser }, [
+      ['Lives remaining', `${this.state.lives} / ${MAX_LIVES}`],
+      ['Puzzles solved in this chapter', `${puzzles.filter((p) => this.puzzles.isCompleted(p.id)).length} / ${puzzles.length}`],
+      ['Genesis coins', this.coins.coins],
+      ['Optional evidence in this chapter', `${evidence.filter((e) => this.state.journal.includes(e.id)).length} / ${evidence.length}`],
+      ['Restricted files opened', evidence.filter((e) => e.restricted && this.state.journal.includes(e.id)).length],
+      ...(left.length ? [['Left by Subject 04 in this chapter', `${left.filter((i) => this.state.inventory.includes(i.id)).length} / ${left.length}`]] : []), // none in Chapter 1
+      ['Total time', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`],
+    ], { next: next?.start && ROOMS[next.start] ? `CONTINUE \u2014 CHAPTER ${next.number}` : null });
     this.save.flush();
   }
 
-  /** Through the open exit: the end of Chapter 1. */
-  _leaveChapter() {
-    if (this.mode !== 'playing') return;
-    this.state.setFlag('chapter1.left', true);
-    this._showEnding();
-  }
-
-  /** After the exit opened: is the player looking into one of the glass panes, hoping to see the figure? */
-  _glassLook(dt) {
-    const shadow = this.room.shadow;
-    const seenOnce = Object.keys(this.state.flags).some((k) => /^shadow\.[a-z]+\.seen$/.test(k));
-    if (!shadow?.panes || !seenOnce || this.mode !== 'playing' || this.state.getFlag('nova.glass.calmed')) return;
-    const cam = this.camera.position;
-    const yaw = this.cameraCtl.yaw;
-    const fx = -Math.sin(yaw);
-    const fz = -Math.cos(yaw);
-    const looking = shadow.panes.some((p) => {
-      const w = p.world;
-      const dx = w.x - cam.x;
-      const dz = w.z - cam.z;
-      const dist = Math.hypot(dx, dz);
-      return dist > 1 && dist < GLASS_LOOK.range && Math.acos(Math.min(1, (dx * fx + dz * fz) / dist)) < GLASS_LOOK.angle;
-    });
-    if (looking) {
-      this._glassStare += dt;
-      this._glassAway = 0;
-    } else if ((this._glassAway += dt) > 0.4) this._glassStare = 0;
-    if (this._glassStare >= GLASS_LOOK.seconds) {
-      this._glassStare = 0;
-      this._openNovaDialogue('dlg.glass-calm');
-    }
+  /**
+   * From the end of a chapter into the next one: the same save goes on (inventory, journal, coins and choices are kept),
+   * with full lives, in the first room of the next chapter. Its checkpoint is saved on arrival.
+   */
+  startNextChapter() {
+    if (this.mode !== 'ending') return;
+    const i = CHAPTERS.indexOf(this._chapter);
+    const next = CHAPTERS[i + 1];
+    if (!next?.start || !ROOMS[next.start]) return;
+    this.voice.stop();
+    this.ui.showEnding(false);
+    this._resetRuntime();
+    for (const el of document.querySelectorAll('#toasts .toast')) el.remove(); // nothing from the last chapter's final moments
+    this.state.room = next.start;
+    this.state.position = null;
+    this.state.lives = MAX_LIVES;
+    this.state.setFlag(`chapter.${next.id}.started`, true);
+    this.buildLevel();
+    this.state.setFlag(`room.${placeOf(next.start).room.id}.entered`, true);
+    this.state.setFlag(`room.${next.start}.arrived`, true);
+    this.save.captureCheckpoint(); // the chapter checkpoint
+    this.save.flush();
+    this._refreshHud();
+    this._enterPlay();
+    const n = this.objectives.counts();
+    this.ui.hud.banner(`CHAPTER ${next.number} \u2014 ${next.title.toUpperCase()}`, `${this.room.data.name} \u00B7 ${n.total} items need your attention`, 6000);
+    this._nova(`Your evaluation continues, Subject 07. ${n.total} items in the ${this.room.data.name.toLowerCase()} need your attention.`, 7000);
   }
 
   /** NOVA starts a conversation on her own (no terminal involved). */
@@ -1297,6 +1351,11 @@ export class Game {
     return true;
   }
 
+  /** Is the way out of a chapter's last room open? Once the room is solved. */
+  _finalExitOpen(data) {
+    return !data.next && this.state.getFlag(`room.${data.id}.solved`);
+  }
+
   /** Walking into the open doorway completes the follow-up task; walking through the open end door moves to the next room. */
   _checkZones() {
     const d = this.room.data;
@@ -1307,8 +1366,18 @@ export class Game {
     const inCorridor = p.z < -hd - 0.5 && Math.abs(p.x - door.x) < door.width / 2;
     if (inCorridor) this.state.setFlag(`corridor.${d.id}.entered`, true);
     const zEnd = -hd - 0.4 - d.corridor.depth;
-    if (!d.next && inCorridor && p.z < zEnd - 0.9 && this.state.getFlag(LEVEL.exitFlag) && this.room.exitDoor?.state === 'open') return this._leaveChapter();
+    // The final exit: the last one-way door of the chapter (staying once lets the player go back and look again)
+    if (!d.next && inCorridor && this._finalExitOpen(d) && this.room.exitDoor?.state === 'open') {
+      if (p.z < zEnd - 0.9) return this._leaveChapter();
+      if (p.z < zEnd + 1.4) return this._promptLeave(null);
+      return;
+    }
     if (d.next && this.room.exitDoor && this.room.exitDoor.state !== 'locked' && inCorridor) {
+      // Into the next area of the same logical room: just walk on (the entry frame there leads back)
+      if (sameRoom(d.id, d.next)) {
+        if (p.z < zEnd - 0.9) this.changeRoom(d.next);
+        return;
+      }
       if (p.z < zEnd - 0.9) {
         this.changeRoom(d.next);
       } else if (p.z < zEnd + 1.4) {
@@ -1319,28 +1388,49 @@ export class Game {
 
   // ------------------------------------------------------------------ room transitions
 
-  /** One-way door warning. The room cannot be revisited; unfinished optional evidence here is lost for good. */
+  /**
+   * One-way door warning, only between two logical rooms and at the final exit (`next` null). The room cannot be
+   * revisited; unfinished optional evidence there is lost for good.
+   */
   _promptLeave(next) {
     if (this.mode !== 'playing') return;
+    const at = placeOf(this.room.data.id);
+    const roomId = at?.room.id ?? this.room.data.id;
     // Already chose to stay and look around once: this time the door simply takes the player through
-    if (this.state.getFlag(`stay.${this.room.data.id}`)) {
-      this._hush06();
-      this.changeRoom(next);
+    if (this.state.getFlag(`stay.${roomId}`)) {
+      this._hush04();
+      if (next) this.changeRoom(next);
+      else this._leaveChapter();
       return;
     }
-    const here = this.room.data.name;
-    this.leaveOffer = next;
+    const here = at ? `the ${at.room.name.toLowerCase()} (${at.room.areas.map((a) => ROOMS[a].name.toLowerCase()).join(' and ')})` : 'this room';
+    const notes = this._roomNotes(roomId);
+    this.leaveOffer = next ?? CHAPTER_END;
     this.mode = 'panel';
     this.interaction.locked = true;
     this.input.clear();
     this.ui.hud.setPrompt(null);
     this._releasePointer();
+    // Nothing hidden in this room (Chapter 1): a plain question, which can be declined as often as the player likes
+    if (!notes.total) {
+      this.ui.showPanel({
+        tag: 'DOOR // ONE WAY',
+        title: `LEAVE THE ${(at?.room.name ?? this.room.data.name).toUpperCase()}?`,
+        lines: [`The door will lock behind you: you cannot return to ${here}.`],
+        choices: [
+          { index: 0, text: 'Go through the door' },
+          { index: 1, text: 'Not yet' },
+        ],
+      });
+      this.sfx.blip();
+      return;
+    }
     this.ui.showPanel({
       tag: 'DOOR // ONE WAY',
-      title: `LEAVING ${here.toUpperCase()}`,
+      title: `LEAVING THE ${(at?.room.name ?? this.room.data.name).toUpperCase()}`,
       lines: [
-        'This is a one-way door: you cannot return to this room. Optional evidence you have not found will be lost.',
-        ...(this._notes().list.length && !this.state.getFlag(`stay.${this.room.data.id}`) ? ['Something tells you Subject 04 left more behind than you have found.'] : []),
+        `This is a one-way door: you cannot return to ${here}. Optional evidence you have not found will be lost.`,
+        ...(notes.total > notes.found ? ['Something tells you Subject 04 left more behind than you have found.'] : []),
       ],
       choices: [
         { index: 0, text: 'Go through the door' },
@@ -1353,23 +1443,27 @@ export class Game {
   _answerLeave(index) {
     const next = this.leaveOffer;
     if (index === 0) {
-      this._hush06(); // going straight on: no whisper follows the player through the door
+      this._hush04(); // going straight on: no whisper follows the player through the door
       this.leaveOffer = null; // going through: not a "stay"
       this.closePanel();
-      this.changeRoom(next);
+      if (next === CHAPTER_END) this._leaveChapter();
+      else this.changeRoom(next);
     } else if (index === 1) {
       this.closePanel();
     }
   }
 
   /** Fade out, build the next room, save a checkpoint there, fade in. */
-  changeRoom(next) {
+  changeRoom(next, { back = false } = {}) {
     if (this.mode === 'transition' || !ROOMS[next]) return;
     const from = this.room.data.id;
-    this.state.setFlag(`room.${from}.exited`, true);
-    if (this.state.getFlag(`room.${from}.solved`)) this.coins.rewardRoom(from); // a cleared room, left for the next: 1 coin, once
+    if (!back) {
+      this.state.setFlag(`room.${from}.exited`, true);
+      if (this.state.getFlag(`room.${from}.solved`)) this.coins.rewardRoom(from); // a cleared area, left for the next: 1 coin, once
+      if (!sameRoom(from, next) && placeOf(from)) this.state.setFlag(`room.${placeOf(from).room.id}.done`, true);
+    }
     this.mode = 'transition';
-    this.transition = { t: 0, phase: 'out', next };
+    this.transition = { t: 0, phase: 'out', next, back };
     this.input.clear();
     this.interaction.locked = true;
     this.ui.hud.setPrompt(null);
@@ -1383,9 +1477,18 @@ export class Game {
       this.fadeEl.style.opacity = String(Math.min(1, tr.t / FADE));
       if (tr.t >= FADE) {
         this.state.room = tr.next;
-        this.state.position = null;
+        // Walking back: the player comes out of that area's corridor, facing into it
+        const nd = ROOMS[tr.next];
+        this.state.position = tr.back && nd.door && nd.corridor ? { x: nd.door.x, z: -nd.size.d / 2 - 0.4 - nd.corridor.depth + 2.5, yaw: Math.PI } : null;
         this.buildLevel();
-        this.save.captureCheckpoint();
+        // The checkpoint of a logical room is saved when the player first enters it (not between its areas)
+        const at = placeOf(tr.next);
+        if (at && !this.state.getFlag(`room.${at.room.id}.entered`)) {
+          this.state.setFlag(`room.${at.room.id}.entered`, true);
+          this.save.captureCheckpoint();
+        }
+        tr.again = this.state.getFlag(`room.${tr.next}.arrived`);
+        this.state.setFlag(`room.${tr.next}.arrived`, true);
         this._refreshHud();
         this.bus.emit('room:changed', { id: tr.next });
         this.save.flush();
@@ -1402,8 +1505,12 @@ export class Game {
         this.interaction.locked = false;
         this.input.clear();
         const n = this.objectives.counts();
-        this.ui.hud.banner(this.room.data.name, `${n.total} items need your attention`, 4200);
-        this.voice.say(`${this.room.data.name.toLowerCase()}. ${n.total} items need your attention, Subject 07.`);
+        if (tr.again) {
+          this.ui.hud.banner(this.room.data.name, this._roomLabel(), 3000); // back in an area already visited
+        } else {
+          this.ui.hud.banner(this.room.data.name, `${n.total} items need your attention`, 4200);
+          this.voice.say(`${this.room.data.name.toLowerCase()}. ${n.total} items need your attention, Subject 07.`);
+        }
       }
     }
   }
@@ -1467,6 +1574,7 @@ export class Game {
       if (pressed('KeyI')) this.openInventory();
       else if (pressed('KeyJ')) this.openJournal();
       this.hints.update(dt);
+      this._pendingNova();
       this._pendingWhisper();
       this._checkZones();
       this.state.stats.playSeconds += dt;
@@ -1478,9 +1586,9 @@ export class Game {
     } else if (this.mode === 'panel') {
       this.player.grip = GRIP; // no sliding away behind an open panel
       this.player.update(dt, idle, this.cameraCtl.yaw);
+      this._stepScan(dt);
       if (pressed('KeyE')) this.closePanel();
       else if (pressed('KeyF')) this.beginPanelPuzzle();
-      else if (pressed('KeyT')) this.ui.focusAsk(); // type a free question to NOVA
       else if (this.dialog.active || this.leaveOffer) {
         for (let i = 0; i < 4; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) this.chooseDialogue(i);
       }
@@ -1541,20 +1649,18 @@ export class Game {
     const shadow = this.room.shadow;
     if (!shadow || ['menu', 'paused', 'intro'].includes(this.mode)) return;
     if (this.punish.active === 'blackout') shadow.vanish(3); // she is not behind the glass now
-    const over = this.state.getFlag(LEVEL.exitFlag); // Chapter 1 is over: the glass stays empty, NOVA no longer punishes a look
-    if (over) shadow.vanish(2);
     shadow.update(dt, this.player.position, { x: this.camera.position.x, z: this.camera.position.z, yaw: this.cameraCtl.yaw });
     // Staring at her for too long: NOVA notices. Not while a punishment is already running, not before the player
     // has noticed her (the first look is innocent), and not in the first moments after arriving
     if (this.mode === 'playing') this._calm = Math.max(0, this._calm - dt);
     const noticed = this.state.getFlag(`shadow.${this.room.data.id}.seen`);
-    if (over) {
-      shadow.watched = 0;
-      this._glassLook(dt);
-    } else if (this.mode === 'playing' && noticed && !this.room.data.gentle && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
+    if (this.mode === 'playing' && noticed && !this.room.data.gentle && this._calm === 0 && !this.punish.active && !this.punish.waiting) {
       if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
         if (this._novaKind) {
           this._nova(NOTICED_KIND[this._caught++ % NOTICED_KIND.length]); // she notices, and only worries
+          this._calm = CALM;
+        } else if (!this._novaPunishes) {
+          this._nova(NOTICED_EVASIVE[this._caught++ % NOTICED_EVASIVE.length]); // she notices, denies, moves the player on
           this._calm = CALM;
         } else this.punish.strike('figure', { line: CAUGHT[this._caught++ % CAUGHT.length] });
         shadow.vanish(8);
@@ -1581,16 +1687,15 @@ export class Game {
       objectives: this.objectives.counts(),
       door: this.room.door ? this.room.door.state : null,
       exitDoor: this.room.exitDoor ? this.room.exitDoor.state : null,
+      parts: this.room.partsState(),
       room: this.state.room,
-      ending: this.state.ending,
+      chapter: this._chapter.id,
       cutscene: !!this.cutscene,
       lives: this.state.lives,
       coins: this.state.coins,
-      digits: { ...this.state.digits },
       inventory: [...this.state.inventory],
       journal: [...this.state.journal],
       profile: this.difficulty.profile,
-      expectedCode: this.codes.expectedCode(),
     };
   }
 }

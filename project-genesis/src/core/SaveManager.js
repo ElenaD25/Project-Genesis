@@ -1,6 +1,8 @@
 import { MAX_LIVES, START_COINS, defaultProgress } from './GameState.js';
 
-export const SAVE_VERSION = 1;
+// 2: ids of what Subject 04 left behind no longer say "s6" / "s06". 3: Chapter 1 is two logical rooms.
+// 4: Chapter 1 is only the Arrival Wing; the exit code and the Chapter 1 endings are gone (see migrate)
+export const SAVE_VERSION = 5;
 export const SAVE_KEY = 'genesis.save';
 export const CORRUPT_KEY = 'genesis.save.corrupt';
 export const SETTINGS_KEY = 'genesis.settings';
@@ -95,13 +97,6 @@ export function sanitizeProgress(raw, known = {}) {
       };
     }
   }
-  if (isObj(raw.digits)) {
-    for (const [id, v] of Object.entries(raw.digits)) {
-      if (known.puzzles && !known.puzzles.has(id)) continue;
-      if (isInt(v, 0, 9)) out.digits[id] = v;
-    }
-  }
-
   if (isObj(raw.narrative)) {
     out.narrative = {
       evidence: strArr(raw.narrative.evidence, known.journal),
@@ -148,15 +143,110 @@ export function sanitizeProgress(raw, known = {}) {
     }
   }
   out.completed = raw.completed === true;
-  out.ending = raw.ending === 'A' || raw.ending === 'B' ? raw.ending : null;
+  out.ending = null; // the endings come with Chapter 5: nothing to restore yet
   return out;
 }
 
-/** Upgrade older save formats to the current one. Only version 1 exists so far. */
+/**
+ * Version 1 -> 2: the shadow in the glass and everything it left behind belong to Subject 04, so the internal ids
+ * that still said Subject 06 were renamed. Subject 06's own records (the file, `s06.read`, the nameplate) keep theirs.
+ */
+export const V2_IDS = [
+  [/^item\.chip-s06$/, 'item.chip-s04'],
+  [/^item\.s6-/, 'item.s04-'],
+  [/^s6\./, 's04.'], // flags: s6.note.<n>, s6.<room>.all, s6.found
+  [/^s6-note-/, 's04-note-'], // one-time effects of the hiding places
+];
+const renameV2 = (id) => {
+  if (typeof id !== 'string') return id;
+  for (const [from, to] of V2_IDS) if (from.test(id)) return id.replace(from, to);
+  return id;
+};
+function progressV1toV2(p) {
+  if (!isObj(p)) return p;
+  const out = { ...p };
+  for (const k of ['inventory', 'usedItems', 'effects']) if (Array.isArray(p[k])) out[k] = p[k].map(renameV2);
+  if (isObj(p.flags)) out.flags = Object.fromEntries(Object.entries(p.flags).map(([k, v]) => [renameV2(k), v]));
+  return out;
+}
+
+/**
+ * Version 2 -> 3: Chapter 1 became two logical rooms (data/level.js CHAPTERS): ch1.r1 = Reception + Testing,
+ * ch1.r2 = Observation + Exit Chamber. The mapping is written out here on purpose: it describes the saves of that time.
+ * Nothing is removed: the old per-area flags stay, the room-level ones are added.
+ */
+const V3_ROOM_OF = { reception: 'ch1.r1', testing: 'ch1.r1', observation: 'ch1.r2', exit: 'ch1.r2' };
+function progressV2toV3(p) {
+  if (!isObj(p)) return p;
+  const flags = { ...(isObj(p.flags) ? p.flags : {}) };
+  const on = (k) => flags[k] === true;
+  const set = (k) => (flags[k] = true);
+  if (on('stay.reception') || on('stay.testing')) set('stay.ch1.r1'); // staying once now counts for the whole room
+  if (on('stay.observation')) set('stay.ch1.r2');
+  set('room.ch1.r1.entered');
+  const room = typeof p.room === 'string' ? p.room : 'reception';
+  if (V3_ROOM_OF[room] === 'ch1.r2' || on('room.testing.exited')) {
+    set('room.ch1.r2.entered');
+    set('room.ch1.r1.done');
+  }
+  set(`room.${room}.arrived`);
+  for (const a of Object.keys(V3_ROOM_OF)) if (on(`room.${a}.exited`)) set(`room.${a}.arrived`);
+  if (on('chapter1.left')) {
+    set('room.ch1.r2.done');
+    set('chapter.ch1.done');
+  }
+  return { ...p, flags };
+}
+
+/**
+ * Version 3 -> 4: Chapter 1 is only the Arrival Wing (Reception + Testing). The Observation Room and the Exit Chamber,
+ * the five-digit exit code and the two Chapter 1 endings were removed (the endings move to Chapter 5).
+ *  - A save in one of the removed rooms had already finished the Arrival Wing: it now stands at the end of Chapter 1
+ *    (in the Testing Room, chapter done), so loading it shows the Chapter 1 complete screen and leads on to Chapter 2.
+ *  - A save that had seen an ending (or walked out of Chapter 1) has Chapter 1 done.
+ *  - The collected digits and the ending are dropped. Inventory, journal, coins, choices and flags are kept; ids of
+ *    removed puzzles and items are dropped by sanitize() like any unknown id.
+ */
+const V4_REMOVED_ROOMS = ['observation', 'exit'];
+function progressV3toV4(p) {
+  if (!isObj(p)) return p;
+  const flags = { ...(isObj(p.flags) ? p.flags : {}) };
+  const set = (k) => (flags[k] = true);
+  const out = { ...p, flags };
+  delete out.digits;
+  if (V4_REMOVED_ROOMS.includes(p.room) || p.ending === 'A' || p.ending === 'B' || flags['chapter1.left'] === true) {
+    if (V4_REMOVED_ROOMS.includes(p.room)) {
+      out.room = 'testing';
+      out.position = null;
+    }
+    for (const k of ['room.testing.solved', 'room.testing.exitOpen', 'room.testing.exited', 'room.ch1.r1.solved', 'room.ch1.r1.done', 'chapter.ch1.done']) set(k);
+  }
+  out.ending = null;
+  return out;
+}
+
+/**
+ * v4 -> v5: Subject 04 left nothing in Chapter 1 any more. The access chip and map piece B1 are removed from the
+ * inventory (and from the list of used items); half a keycard is kept, since it is now hidden in Chapter 2 and still
+ * opens the hatch there. Flags, journal, coins and the room are kept.
+ */
+const V5_REMOVED_ITEMS = ['item.chip-s04', 'item.s04-map-b1'];
+function progressV4toV5(p) {
+  if (!isObj(p)) return p;
+  const drop = (list) => (Array.isArray(list) ? list.filter((i) => !V5_REMOVED_ITEMS.includes(i)) : list);
+  return { ...p, inventory: drop(p.inventory), usedItems: drop(p.usedItems) };
+}
+
+/** Upgrade older save formats to the current one, one version at a time. A newer save is refused, never guessed. */
 export function migrate(save) {
   if (!isObj(save) || !Number.isInteger(save.version) || save.version < 1) return null;
   if (save.version > SAVE_VERSION) return null; // written by a newer build: do not guess
-  return save; // v1 -> v1
+  let s = save;
+  if (s.version === 1) s = { ...s, version: 2, progress: progressV1toV2(s.progress), checkpoint: s.checkpoint ? progressV1toV2(s.checkpoint) : s.checkpoint };
+  if (s.version === 2) s = { ...s, version: 3, progress: progressV2toV3(s.progress), checkpoint: s.checkpoint ? progressV2toV3(s.checkpoint) : s.checkpoint };
+  if (s.version === 3) s = { ...s, version: 4, progress: progressV3toV4(s.progress), checkpoint: s.checkpoint ? progressV3toV4(s.checkpoint) : s.checkpoint };
+  if (s.version === 4) s = { ...s, version: 5, progress: progressV4toV5(s.progress), checkpoint: s.checkpoint ? progressV4toV5(s.checkpoint) : s.checkpoint };
+  return s;
 }
 
 const EVENTS = [
@@ -171,14 +261,12 @@ const EVENTS = [
   'puzzle:wrong',
   'puzzle:forgiven',
   'puzzle:hint',
-  'code:digit',
   'difficulty:changed',
   'effects:applied',
   'state:dirty',
   'dialogue:choice',
   'room:changed',
   'room:solved',
-  'ending:set',
 ];
 
 /**

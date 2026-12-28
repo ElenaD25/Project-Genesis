@@ -19,8 +19,6 @@ export class HUD {
     this.lives = $('lives');
     this.coinsEl = $('coins');
     this.coinCount = $('coin-count');
-    this.codePips = $('code-pips');
-    this.codeCount = $('code-count');
     this.invBadge = $('inv-badge');
     this.jrBadge = $('jr-badge');
     this._hintTimer = null;
@@ -103,17 +101,6 @@ export class HUD {
     this.coinsEl.classList.remove('earned', 'spent');
     void this.coinsEl.offsetWidth; // restart the animation
     this.coinsEl.classList.add(cls);
-  }
-
-  setCode(count, total) {
-    this.codeCount.textContent = `${count}/${total}`;
-    this.codePips.replaceChildren(
-      ...Array.from({ length: total }, (_, i) => {
-        const el = document.createElement('i');
-        el.className = i < count ? 'on' : '';
-        return el;
-      }),
-    );
   }
 
   /** The running punishment and the time it has left; null hides it. */

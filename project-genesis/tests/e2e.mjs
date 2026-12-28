@@ -1,5 +1,7 @@
-// End-to-end browser test (Playwright + headless Chromium) against `vite preview`: THE ARRIVAL, all four rooms.
-// Two complete playthroughs driven through the real UI (clicks and key presses), one per ending.
+// End-to-end browser test (Playwright + headless Chromium) against `vite preview`: Chapter 1 (THE ARRIVAL: the Arrival
+// Wing, Reception and Testing), then Chapter 2 (THE FORGOTTEN SUBJECT), all three rooms.
+// Two complete playthroughs of Chapter 1 driven through the real UI (clicks and key presses): a curious one and a
+// compliant one with a game over; the second goes on into Chapter 2 from the Chapter 1 complete screen to its end.
 // Usage: node tests/e2e.mjs [url] [screenshotDir]
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -132,7 +134,7 @@ async function afterSolve() {
 }
 
 /** walk through the corridor with real key presses until the transition starts */
-async function walkThroughCorridor(afterStay, beforeGo, { direct = false } = {}) {
+async function walkThroughCorridor(afterStay, beforeGo, { direct = false, passage = false } = {}) {
   const d = await page.evaluate(() => {
     const g = window.__GENESIS__;
     return { x: g.room.data.door.x, z: -g.room.data.size.d / 2 - 1.0 };
@@ -149,6 +151,12 @@ async function walkThroughCorridor(afterStay, beforeGo, { direct = false } = {})
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
   await page.evaluate(() => window.__GENESIS__.input.clear());
+  // Between two areas of the same logical room there is no one-way door: the player simply walks on
+  if (passage) {
+    const p = await dbg();
+    check('between two areas of the same room: no one-way warning, the player walks straight on', p.mode !== 'panel' && !/LEAVING/.test(await page.evaluate(() => document.getElementById('panel-title').textContent)) || p.mode === 'transition', `mode=${p.mode}`);
+    return;
+  }
   // one-way door warning: first decline (stay), then walk again and accept
   const dlg = async () => page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent, body: document.getElementById('panel-body').textContent, z: window.__GENESIS__.player.position.z }));
   let s = await dlg();
@@ -186,7 +194,8 @@ async function intoNextRoom(from, to, roomName, afterStay, beforeGo, opts) {
   await sim(1.0);
   const s = await dbg();
   check(`${to}: arrived, playing, at the room's entrance`, s.room === to && s.mode === 'playing' && s.player.z > 4, `room=${s.room} mode=${s.mode} z=${s.player.z.toFixed(1)} x=${s.player.x.toFixed(1)} exitDoor=${s.exitDoor} door=${s.door}`);
-  check(`${to}: HUD shows the room name`, (await text('#room-name')) === roomName);
+  const label = await text('#room-name');
+  check(`${to}: HUD shows the logical room and the area`, /^ROOM [1-3]\/[1-3] \u00B7 /.test(label) && label.endsWith(roomName), label);
   check(`${to}: the screen has faded back in`, Number(await page.evaluate(() => document.getElementById('fade').style.opacity)) === 0);
   const prev = await page.evaluate((f) => window.__GENESIS__.state.getFlag(f), `room.${from}.exited`);
   check(`${from}: exit recorded as a flag`, prev === true);
@@ -199,8 +208,7 @@ async function solveSequence(order) {
 
 // One valid line for each connect-the-dots board
 const DOTS = {
-  'pz.dots': ['0:0', '0:1', '1:1', '1:0', '2:0', '2:1', '2:2', '1:2', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0'],
-  'pz.power-grid': ['0:0', '1:0', '2:0', '2:1', '2:2', '1:2', '1:1', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
+  'pz.ch2-grid': ['0:0', '0:1', '0:2', '0:3', '1:3', '2:3', '3:3', '3:2', '2:2', '1:2', '1:1', '1:0', '2:0', '2:1', '3:1', '3:0', '4:0', '4:1', '4:2', '4:3'],
 };
 /** Walk to each puzzle, open it from its panel and solve it with real clicks, whatever its kind. Already solved ones are skipped. */
 async function solve(...ids) {
@@ -226,8 +234,11 @@ async function solve(...ids) {
     } else if (d.type === 'dial') {
       for (const [i, v] of c.solution.entries()) for (let t = 0; t < (v - c.start[i] + c.symbols.length) % c.symbols.length; t++) await page.click(`[data-turn="${i}:1"]`);
       await page.click('#dial-engage');
+    } else if (d.type === 'order') {
+      for (const id of c.solution) await page.click(`.ord-card[data-card="${id}"]`);
+      await page.click('#ord-submit');
     } else if (d.type === 'dots') {
-      if (id === 'pz.dots') await shot('09b-puzzle-dots');
+      await shot('09b-puzzle-dots');
       for (const k of DOTS[id]) await page.click(`.dot[data-dot="${k}"]`);
       await page.click('#dots-connect');
     }
@@ -237,7 +248,13 @@ async function solve(...ids) {
   }
 }
 
-/** Through the open exit at the end of the chamber's corridor (after the final code). */
+/** The entry frame of the later area of a room leads back to the earlier one: the player comes out of its corridor. */
+async function walkBack(to) {
+  await interact('entry-back');
+  for (let i = 0; i < 10 && (await dbg()).room !== to; i++) await sim(0.3);
+  await sim(1.0);
+  return dbg();
+}
 async function walkOut() {
   await page.evaluate(() => {
     const g = window.__GENESIS__;
@@ -250,10 +267,13 @@ async function walkOut() {
   await page.keyboard.up('KeyW');
   await page.evaluate(() => window.__GENESIS__.input.clear());
 }
-async function afterFinalCutscene() {
-  await page.waitForFunction(() => window.__GENESIS__.mode !== 'puzzle', null, { timeout: 8000 }).catch(() => {}); // the keypad closes a moment after the right code
-  for (let i = 0; i < 30 && (await dbg()).mode === 'cutscene'; i++) await sim(0.5);
+async function waitEnding() {
+  await page.waitForFunction(() => window.__GENESIS__.mode === 'ending', null, { timeout: 20000 }).catch(async () => {
+    for (let i = 0; i < 14 && (await dbg()).mode !== 'ending'; i++) await sim(0.5);
+  });
 }
+/** The state of an animated door or drawer of the room (RoomManager.operate). */
+const part = (prop) => page.evaluate((p) => window.__GENESIS__.room.partsState()[p] ?? null, prop);
 
 async function enterCode(code) {
   await page.click('#kp-clear');
@@ -269,7 +289,7 @@ check('menu says Phase 3', (await text('#start')).includes('Phase 3'));
 check('Continue is disabled without a save', await page.isDisabled('#menu-continue'));
 await shot('01-start');
 
-// =================================================================== RUN 1: the truth-seeker (Ending B)
+// =================================================================== RUN 1: the curious subject (finds everything Chapter 1 hides)
 await lightLoop();
 await page.click('#menu-new');
 await page.waitForTimeout(400);
@@ -313,7 +333,7 @@ for (const viaSettings of [false, true]) {
 }
 s = await dbg();
 check('new game: playing in the Reception Room with 5 lives', s.mode === 'playing' && s.room === 'reception' && s.lives === 5);
-check('HUD code counter shows 0/5', (await text('#code-count')) === '0/5');
+check('Chapter 1 has no exit code any more: no code counter in the HUD', !(await page.$('#code')) && !(await page.$('#code-count')));
 
 // --- basic movement and collision still work (facing north, along the room)
 await page.evaluate(() => { window.__GENESIS__.cameraCtl.yaw = 0; });
@@ -354,22 +374,28 @@ await page.keyboard.up('ShiftLeft');
   await page.click('.sym-btn[data-sym="0"]');
   await sim(0.1);
   check('the second wrong answer costs exactly one life', (await dbg()).lives === 4 && (await text('#lives')).length > 0);
-  await solveSequence([1, 3, 0, 2, 3]);
+  await solveSequence([1, 3, 0]); // Chapter 1 is very easy: three symbols
   await afterSolve();
   s = await dbg();
-  check('pod puzzle solved: digit 4 on record, 1/5 in the HUD', s.digits['pz.pod-sequence'] === 4 && (await text('#code-count')) === '1/5');
-  check('the full code is never shown automatically', !(await text('#hud')).includes('46813') && s.expectedCode === null);
+  check('pod puzzle solved, with no code digit', s.flags['puzzle.pz.pod-sequence.done'] === true && (await page.evaluate(() => !('digits' in window.__GENESIS__.state))));
   await look('glass-etching');
-  await look('desk-drawer');
+  // The desk drawer slides open while it is looked at, and closes with the panel
+  await interact('desk-drawer');
+  await sim(0.8);
+  const drawerOpen = await part('desk-drawer');
+  check('the desk drawer slides out when it is opened', drawerOpen?.open === 1 && drawerOpen.target === 1, JSON.stringify(drawerOpen));
+  await closePanel();
+  await sim(0.8);
+  const drawerShut = await part('desk-drawer');
+  check('and slides back in when the panel closes', drawerShut?.open === 0 && drawerShut.target === 0, JSON.stringify(drawerShut));
   check('the HUD shows 3 Genesis coins at the start', (await text('#coin-count')) === '3' && (await dbg()).coins === 3);
   await look('wall-clock');
   await solve('pz.arrival-clock');
   check('nothing in the first room is punished: no glitch, no strike so far', (await page.evaluate(() => [window.__GENESIS__.punish.active, window.__GENESIS__.punish.waiting])).every((x) => !x));
-  const chipVisible = await page.evaluate(() => window.__GENESIS__.room.interactables.find((i) => i.id === 'bench-chip').hidden);
-  check('the chip under the bench is a hidden object', chipVisible === true);
-  await look('bench-chip');
+  const ch1 = await page.evaluate(() => { const g = window.__GENESIS__; return { shadow: g.room.shadow, whispers: g.room.data.whispers ?? null, stash: g.room.interactables.filter((i) => /^s04-note|bench-chip/.test(i.id)).length, signs: g.room.signs.map((x) => x.text) }; });
+  check('Chapter 1: no figure in the glass, no whispers, nothing hidden by Subject 04', ch1.shadow === null && ch1.whispers === null && ch1.stash === 0, JSON.stringify(ch1));
+  check('the door of the Reception carries its sign: DOOR 01 \u00B7 TESTING ROOM', ch1.signs.includes('DOOR 01 \u00B7 TESTING ROOM'), ch1.signs.join(' | '));
   s = await dbg();
-  check('found the chip: item + digit 3', s.inventory.includes('item.chip-s06') && s.digits['pz.chip-hunt'] === 3);
   check('inspection complete: room.reception.inspected', s.flags['room.reception.inspected'] === true);
   await sim(0.2);
   check('a door cutscene started or has completed', s.cutscene === true || s.door !== 'locked' || (await dbg()).mode === 'cutscene');
@@ -381,41 +407,17 @@ await page.keyboard.up('ShiftLeft');
   await sim(3);
   check('the corridor exit door is open', (await dbg()).exitDoor === 'open');
   await shot('04-reception-solved');
-  await intoNextRoom('reception', 'testing', 'TESTING ROOM', async () => {
-    // staying a while: Subject 04's three things appear, and go into the inventory for Chapter 2
-    await sim(0.3);
-    check('staying makes the notes appear', await flag('stay.reception'));
-    // Subject 04 waits until NOVA is silent before whispering
-    const novaWasTalking = await page.evaluate(() => window.__GENESIS__.voice.speaking);
-    let whispered = false;
-    await sim(0.3);
-    if (novaWasTalking) check('while NOVA is talking, the whisper waits (not shown, not heard)', !(await text('#toasts')).includes('You stayed') && (await page.evaluate(() => !!window.__GENESIS__._pending06)));
-    await page.evaluate(() => window.__GENESIS__.voice.stop()); // NOVA has finished (speech timing in a headless browser is not reliable)
-    for (let i = 0; i < 10 && !whispered; i++) { await sim(0.1); whispered = (await text('#toasts')).includes('You stayed'); }
-    check('Subject 04 whispers once NOVA has finished', whispered, `NOVA was talking: ${novaWasTalking}`);
-    for (const n of [1, 2, 3]) await look(`s6-note-${n}`);
-    const st = await dbg();
-    check('all three are collected into the inventory', ['item.s6-photo', 'item.s6-map-b1', 'item.s6-wristband'].every((i) => st.inventory.includes(i)) && st.flags['s6.reception.all'] === true);
-    await page.keyboard.press('KeyI');
-    await sim(0.1);
-    await page.click('.slot[data-item="item.s6-photo"]');
-    check('the inventory marks them as kept for Chapter 2', /chapter 2/i.test(await text('#inv-detail')));
-    await shot('04b-inventory-s06');
-    await page.keyboard.press('KeyI');
-    await sim(0.1);
-    await page.evaluate(() => window.__GENESIS__.cameraCtl.yaw = 0);
-    await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(g.room.data.door.x, -g.room.data.size.d / 2 - 1.0); });
-    await sim(0.2);
-  });
+  await intoNextRoom('reception', 'testing', 'TESTING ROOM', null, null, { passage: true });
   check('moving on from the cleared Reception earned exactly 1 coin: 4', (await text('#coin-count')) === '4' && (await dbg()).coins === 4);
+  check('Reception and Testing are one room: no new checkpoint between them', await page.evaluate(() => window.__GENESIS__.save.checkpoint.room === 'reception'));
   await shot('05-testing-arrival');
 }
-
 // --- AREA 2: TESTING ROOM
 {
   // A locked exit door really blocks: walk the corridor before the room is solved
   const t = await interact('testing-terminal');
   check('testing terminal opens a NOVA conversation with answer buttons', (await visible('[data-choice="0"]')) && (await visible('[data-choice="1"]')));
+  check('the first talk with NOVA says nothing about a file not being relevant', !/not relevant|not part of your original assessment/.test(t), t.slice(0, 200));
   await page.keyboard.press('Digit2'); // "I do not remember arriving here" -> challenge
   await sim(0.1);
   check('keys 1-3 pick an answer (challenge recorded)', (await page.evaluate(() => window.__GENESIS__.state.narrative.choices['testing.brief'])) === 'challenge');
@@ -431,40 +433,9 @@ await page.keyboard.up('ShiftLeft');
   await sim(0.1);
   check('clicking or pressing a used answer does nothing', (await text('#panel-body')).includes('Gaps in your memory') && (await flag('asked.dlg.testing-brief.start.1')));
   await shot('06-dialogue');
-  // A free question: T puts the cursor in the box; typing (even the letter E) does not close the panel
-  check('NOVA panels offer a free-question box', await visible('#nova-ask-input'));
-  await page.keyboard.press('KeyT');
-  await sim(0.05);
-  check('T puts the cursor in the question box', await page.evaluate(() => document.activeElement?.id === 'nova-ask-input'));
-  await page.keyboard.type('Where should I look next?');
-  await sim(0.05);
-  check('typing a question does not close the panel or move the player', (await dbg()).mode === 'panel');
-  await page.keyboard.press('Enter');
-  await sim(0.1);
-  const freeAnswer = await text('#panel-body');
-  check('NOVA answers the free question, naming the next task', (await text('#panel-asked')).includes('Where should I look next?') && /look at this next/.test(freeAnswer), freeAnswer.slice(0, 120));
-  check('the conversation\'s own answers stay listed under the free answer', await visible('[data-choice="0"]'));
-  await page.click('#nova-ask-input');
-  await page.keyboard.type('tell me the code');
-  await page.click('#nova-ask-btn');
-  await sim(0.1);
-  check('asking for an answer is refused kindly', /cannot give you answers/.test(await text('#panel-body')));
-  await shot('06b-nova-free-question');
   await closePanel();
   check('nothing was punished after the conversation closed', await page.evaluate(() => { const g = window.__GENESIS__; return !g.punish.active && !g.punish.waiting; }));
-  // NOVA notices a long look at the glass: she only worries, she does not punish
-  const kindLook = await page.evaluate(() => {
-    const g = window.__GENESIS__;
-    g.state.setFlag('shadow.testing.seen', true);
-    const realWatch = g.room.shadow.watch;
-    g.room.shadow.watch = () => true;
-    g._calm = 0;
-    g.step(1 / 60);
-    g.room.shadow.watch = realWatch;
-    return { punished: !!(g.punish.active || g.punish.waiting) };
-  });
-  await sim(0.1);
-  check('staring at the glass makes NOVA worry, not punish', !kindLook.punished && /NOVA: (Are you all right|Your eyes|Nothing in the glass)/.test(await text('#toasts')), JSON.stringify(kindLook));
+  check('the Testing Room shows no figure in the glass either', await page.evaluate(() => window.__GENESIS__.room.shadow === null && !window.__GENESIS__.room.data.whispers));
   // Inspected objects: marker and prompt change once looked at
   check('an object not yet looked at is "new"', await page.evaluate(() => { const g = window.__GENESIS__; return g._inspectStatus(g.room.interactables.find((i) => i.id === 'lamp-rack')) === 'new'; }));
   await interact('lamp-rack');
@@ -495,7 +466,7 @@ await page.keyboard.up('ShiftLeft');
   await shot('07-puzzle-switches');
   await page.click('#sw-confirm');
   await afterSolve();
-  check('switch puzzle awards digit 6', (await dbg()).digits['pz.switch-grid'] === 6);
+  check('switch puzzle solved', await flag('puzzle.pz.switch-grid.done'));
   await interact('maintenance-panel');
   check('the dials need the desk log: panel offers the puzzle (desk log was read)', await visible('#panel-action-btn'));
   await beginPuzzleFromPanel();
@@ -505,7 +476,7 @@ await page.keyboard.up('ShiftLeft');
   await page.click('#dial-engage');
   await afterSolve();
   s = await dbg();
-  check('dials award digit 8 and the Service Key', s.digits['pz.maintenance-dials'] === 8 && s.inventory.includes('item.service-key'));
+  check('dials solved (no Service Key any more)', s.flags['puzzle.pz.maintenance-dials.done'] === true && !s.inventory.includes('item.service-key'));
   await settleCutscene();
   check('switches and dials alone no longer solve the testing room', !(await flag('room.testing.solved')));
   {
@@ -518,6 +489,9 @@ await page.keyboard.up('ShiftLeft');
   {
     const before = Number(await text('#coin-count'));
     await interact('supply-locker');
+    await sim(0.1);
+    const rattle = await part('supply-locker-door');
+    check('the locked supply locker rattles, and stays shut', rattle?.rattling === true && rattle.open === 0, JSON.stringify(rattle));
     await beginPuzzleFromPanel();
     check('the hint button says the hints are free here', /2 FREE/.test(await text('#pz-hint')));
     for (let i = 0; i < 2; i++) {
@@ -536,7 +510,15 @@ await page.keyboard.up('ShiftLeft');
     await page.click('#pz-close');
     await sim(0.1);
   }
-  await solve('pz.days-lock', 'pz.station-pattern', 'pz.memory-station', 'pz.number-series');
+  await solve('pz.days-lock');
+  await sim(0.9);
+  const swung = await part('supply-locker-door');
+  check('once its code is right the locker door swings open on its hinge', swung?.open === 1 && swung.target === 1 && !swung.rattling, JSON.stringify(swung));
+  const doorAngle = await page.evaluate(() => window.__GENESIS__.room.props.get('supply-locker-door').rotation.y);
+  check('the locker door is really turned', Math.abs(doorAngle) > 1.2, String(doorAngle));
+  await sim(3);
+  check('and closes again by itself a moment later', (await part('supply-locker-door'))?.open === 0);
+  await solve('pz.station-pattern', 'pz.memory-station', 'pz.number-series');
   s = await dbg();
   await sim(3);
   const panelDone = await interact('door-panel');
@@ -545,142 +527,62 @@ await page.keyboard.up('ShiftLeft');
   s = await dbg();
   check('testing room: inspection and puzzles complete, door 02 open, room solved', s.flags['room.testing.inspected'] && s.flags['room.testing.solved'] && s.door === 'open', JSON.stringify({ obj: s.objectives, mode: s.mode, door: s.door, f: ['dlg.testing-brief.done', 'lamps.seen', 'switch.inspected', 'maint.inspected'].map((f) => s.flags[f]) }));
   await sim(3);
-  await intoNextRoom('testing', 'observation', 'OBSERVATION ROOM', null, async () => {
-    // a whisper is waiting while the warning is open; going straight on must drop it
-    await page.evaluate(() => window.__GENESIS__._say06('Do not go yet.'));
-    check('a whisper waits while the warning is open', await page.evaluate(() => !!window.__GENESIS__._pending06));
-  }, { direct: true });
-  check('going straight on silences Subject 04: no whisper follows through the door', await page.evaluate(() => !window.__GENESIS__._pending06 && !document.querySelector('#toasts .toast.whisper') && !(window.__GENESIS__.voice.current?.channel === 'whisper')));
-}
-
-// --- AREA 3: OBSERVATION ROOM
-{
-  await look('cells');
-  const recText = await interact('rec-processing');
-  check('the processing recording is readable and gives the order clue', /order|first|last|then/i.test(recText), recText.slice(0, 80));
+  const again = await interact('testing-terminal');
+  check('NOVA notices the files read so far, kindly', again.includes('That file is not relevant to your evaluation. I recommend focusing on the task ahead.'), again.slice(0, 160));
+  check('NOVA no longer says she will keep the first answer', !/first answer/i.test(again));
   await closePanel();
-  await interact('records-console');
-  const rc = (await text('#panel-body'));
-  await closePanel();
-  await interact('records-console');
-  if (await visible('#panel-action-btn')) {
-    await beginPuzzleFromPanel();
-    await shot('09-puzzle-order');
-    for (const id of ['s02', 's04', 's05', 's06']) await page.click(`.ord-card[data-card="${id}"]`);
-    await page.click('#ord-submit');
-    await sim(0.1);
-    check('a wrong timeline costs a life (3 -> 2)', (await dbg()).lives === 2);
-    for (const id of ['s04', 's06', 's05', 's02']) await page.click(`.ord-card[data-card="${id}"]`);
-    await page.click('#ord-submit');
-    await afterSolve();
-  } else check('timeline puzzle offered', false, rc.slice(0, 100));
-  check('timeline puzzle awards digit 1', (await dbg()).digits['pz.timeline-order'] === 1);
-  await look('file-s04');
-  await look('file-s06');
-  await look('recorder-s03');
-  await look('vent');
-  await solve('pz.dots', 'pz.camera-feeds', 'pz.vitals-dials', 'pz.heartbeat', 'pz.missing-subject', 'pz.cell-release');
-  const locked = await interact('archive-cabinet');
-  await closePanel();
-  // the service key from the dials opens it
-  const cab = await interact('archive-cabinet');
-  check('the Service Key opens the restricted cabinet: termination memo', cab.includes('terminated') || cab.includes('TERMINATION') || (await text('#panel-title')).includes('TERMINATION'));
-  await closePanel();
-  const ic = await interact('intercom');
-  check('NOVA deflects after the evidence found so far (required line 1)', ic.includes('That file is not relevant to your evaluation. I recommend focusing on the task ahead.'), ic.slice(0, 120));
-  check('NOVA notices the questions (required line 2)', ic.includes('You seem to be asking questions that were not part of your original assessment.'));
-  check('NOVA reacts to a restricted file', ic.includes('beyond your clearance'));
-  await shot('10-nova-intercom');
-  await page.click('[data-choice="1"]').catch(() => {});
-  await sim(0.1);
-  await closePanel();
-  await settleCutscene();
-  s = await dbg();
-  check('observation: inspection complete, door 03 open, room solved', s.flags['room.observation.inspected'] && s.flags['room.observation.solved'] && s.door === 'open');
-  check('four digits so far (4,6,8,1) + chip 3 = 5 collected', Object.keys(s.digits).length === 5, JSON.stringify(s.digits));
-  // mid-level reload: refresh the page and Continue
-  await sim(3);
+  // mid-chapter reload: refresh the page and Continue
   const coinsBefore = (await dbg()).coins;
   await page.evaluate(() => window.__GENESIS__.save.flush());
   await page.reload();
   await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
   await lightLoop();
-  check('after a refresh the menu offers Continue and names the room', !(await page.isDisabled('#menu-continue')) && (await text('#menu-save-info')).includes('OBSERVATION'));
+  check('after a refresh the menu offers Continue and names the room', !(await page.isDisabled('#menu-continue')) && (await text('#menu-save-info')).includes('TESTING'), await text('#menu-save-info'));
   await page.click('#menu-continue');
   await page.waitForTimeout(400);
   s = await dbg();
-  check('Continue restores room, digits, inventory, journal and lives', s.room === 'observation' && Object.keys(s.digits).length === 5 && s.inventory.includes('item.chip-s06') && s.journal.includes('jr.restricted-memo') && s.lives === 2);
+  check('Continue restores room, inventory, journal and lives', s.room === 'testing' && s.journal.includes('jr.visitor-log') && s.journal.includes('jr.test-brief') && s.lives === 3, JSON.stringify({ room: s.room, lives: s.lives }));
   check('Continue keeps the Genesis coins (no reset, no extra reward)', s.coins === coinsBefore && (await text('#coin-count')) === String(coinsBefore), `${s.coins} vs ${coinsBefore}`);
-  check('Continue restores the opened door and the solved corridor', s.door === 'open' && s.flags['room.observation.solved']);
+  check('Continue restores the opened door and the solved room', s.door === 'open' && s.flags['room.testing.solved']);
   await sim(3);
-  check('the exit door is already open after loading', (await dbg()).exitDoor === 'open');
-  await intoNextRoom('observation', 'exit', 'EXIT CHAMBER');
-}
-
-// --- AREA 4: EXIT CHAMBER
-{
-  check('on arrival the exit lock is unpowered', !(await flag('exit.powered')) && (await dbg()).inventory.includes('item.chip-s06'));
-  await look('names-wall');
-  await interact('chamber-terminal');
-  check('final NOVA dialogue offers a way to challenge', await visible('[data-choice="1"]'));
-  await page.click('[data-choice="1"]'); // real click
-  await sim(0.1);
-  await closePanel();
-  await solve('pz.power-grid', 'pz.last-question');
-  await interact('exit-lock');
-  s = await dbg();
-  check('using the Access Chip powers the lock', s.flags['exit.powered'] === true);
-  check('the keypad is now offered', await visible('#panel-action-btn'));
-  await beginPuzzleFromPanel();
-  await shot('11-keypad');
-  check('digits are listed by source, not code order, with no full code shown', (await visible('#kp-slots')) && !(await text('#puzzle')).includes('46813'));
-  await enterCode('13864');
-  await sim(0.1);
-  check('the digits in the wrong order are rejected and cost a life (2 -> 1)', (await dbg()).lives === 1 && !(await flag('exit.unlocked')));
-  await enterCode('46813');
-  await waitMode('cutscene', 5000);
-  check('correct code: the final cutscene plays', true);
-  await shot('12-final-cutscene');
-  await afterFinalCutscene();
-  s = await dbg();
-  check('after the final cutscene the exit stands open and the player walks out on their own', s.mode === 'playing' && s.exitDoor === 'open' && !s.ending, `mode=${s.mode} exit=${s.exitDoor}`);
-  // Looking into the glass once more, hoping to see the figure: NOVA notices, and calms the player
-  await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(4, 0); g.cameraCtl.yaw = Math.PI * 1.5; g.cameraCtl.pitch = 0; });
-  for (let i = 0; i < 12 && (await dbg()).mode === 'playing'; i++) await sim(0.3);
-  const calmText = await text('#panel-body');
-  check('looking into the glass again: NOVA opens a calming conversation', (await dbg()).mode === 'panel' && /looking into the glass again/.test(calmText), calmText.slice(0, 120));
-  check('the glass is empty now, and NOVA does not punish the look', await page.evaluate(() => { const g = window.__GENESIS__; return g.room.shadow.alpha === 0 && !g.punish.active && !g.punish.waiting; }));
-  await shot('12b-nova-calm');
-  await page.click('[data-choice="0"]');
-  await sim(0.1);
-  check('her answer is reassuring', /not alone/.test(await text('#panel-body')));
-  await closePanel();
+  check('the corridor exit is already open after loading', (await dbg()).exitDoor === 'open');
+  // The Testing corridor is the end of Chapter 1: a plain question (Subject 04 left nothing here to stay for)
   await walkOut();
-  await page.waitForFunction(() => window.__GENESIS__.mode === 'ending', null, { timeout: 20000 }).catch(async () => {
-    for (let i = 0; i < 12 && (await dbg()).mode !== 'ending'; i++) await sim(0.5);
-  });
+  let q = await page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent, body: document.getElementById('panel-body').textContent, buttons: [...document.querySelectorAll('#panel-choices button')].map((b) => b.textContent) }));
+  check('the end of the Testing corridor asks plainly: leave the Arrival Wing?', q.mode === 'panel' && /LEAVE THE ARRIVAL WING\?/.test(q.title) && /cannot return/.test(q.body) && q.buttons.length === 2 && /Go through the door$/.test(q.buttons[0]) && /Not yet$/.test(q.buttons[1]) && !/Subject 04|optional evidence|keep looking/i.test(q.body + q.buttons.join()), JSON.stringify(q));
+  const zAsked = (await dbg()).player.z;
+  await page.click('#panel-choices button[data-choice="1"]');
+  await sim(0.3);
   s = await dbg();
-  check('the ending screen appears', s.mode === 'ending' && (await visible('#ending')));
+  check('"Not yet" steps the player back, and is no "stay": nothing appears, Subject 04 says nothing', s.mode === 'playing' && s.player.z > zAsked + 0.5 && !s.flags['stay.ch1.r1'] && !(await text('#toasts')).includes('You stayed'));
+  await walkOut();
+  q = await page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent }));
+  check('walking up again asks again (it can be declined as often as the player likes)', q.mode === 'panel' && /LEAVE THE ARRIVAL WING\?/.test(q.title));
+  await page.click('#panel-choices button[data-choice="0"]');
+  await waitEnding();
+  s = await dbg();
+  check('walking out of the Arrival Wing ends Chapter 1', s.mode === 'ending' && (await visible('#ending')) && s.flags['chapter.ch1.done'] === true && s.flags['room.ch1.r1.done'] === true && s.flags['room.testing.exited'] === true);
   const et = await text('#ending');
-  check('Ending B is chosen from the evidence and the challenges', s.ending === 'B' && et.includes('UNCOVERING THE TRUTH'));
-  check('ending text: congratulations and NOVA remembering line', et.includes('Congratulations, Subject 07. Your performance exceeded expectations.') && et.includes('Subject 07... you were not supposed to remember.'));
-  check('the ending leads to the next chapter', et.includes('CHAPTER 2'));
-  await sim(0);
+  check('the CHAPTER 1 COMPLETE screen: THE ARRIVAL', (await text('#ending-tag')) === 'CHAPTER 1 COMPLETE' && (await text('#ending-title')) === 'THE ARRIVAL');
+  check('NOVA is kind at the end of Chapter 1', et.includes('Well done, Subject 07. You did very well today.'));
+  check('no endings in Chapter 1 any more', !/ENDING [AB]|UNCOVERING THE TRUTH|COMPLIANT SUBJECT/.test(et) && (await page.evaluate(() => window.__GENESIS__.state.ending)) === null);
+  check('Chapter 1 hides nothing of Subject 04, so the screen does not count it', !/Left by Subject 04/.test(et));
+  check('the screen offers to continue into Chapter 2', (await visible('#ending-next')) && /CONTINUE \u2014 CHAPTER 2/.test(await text('#ending-next')));
   await page.waitForTimeout(500);
-  await shot('13-ending-B');
-  // refresh on the ending screen
+  await shot('13-chapter1-complete');
+  // refresh on the chapter-complete screen
   await page.evaluate(() => window.__GENESIS__.save.flush());
   await page.reload();
   await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
   await lightLoop();
   await page.click('#menu-continue');
   await page.waitForTimeout(400);
-  check('Continue after finishing shows the saved ending again', (await dbg()).mode === 'ending' && (await text('#ending-title')) === 'UNCOVERING THE TRUTH');
+  check('Continue after Chapter 1 shows its completion screen again', (await dbg()).mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 1 COMPLETE' && (await visible('#ending-next')));
   await page.click('#ending-menu');
-  check('Main Menu from the ending works', (await visible('#start')) && (await dbg()).mode === 'menu');
+  check('Main Menu from the chapter-complete screen works', (await visible('#start')) && (await dbg()).mode === 'menu');
 }
 
-// =================================================================== RUN 2: the compliant subject (Ending A) + game over / retry
+// =================================================================== RUN 2: the compliant subject + game over / retry
 page.on('dialog', (d) => d.accept());
 await page.click('#menu-new');
 await page.waitForSelector('#confirm:not(.hidden)', { timeout: 2000 }).catch(() => {});
@@ -691,7 +593,7 @@ await sim(0.1);
 check('SPACE skips the intro', (await dbg()).mode === 'playing' && !(await visible('#intro')));
 await page.waitForTimeout(400);
 s = await dbg();
-check('run 2: new game starts a fresh Reception Room (old save replaced)', s.room === 'reception' && s.lives === 5 && Object.keys(s.digits).length === 0 && s.ending === null);
+check('run 2: new game starts a fresh Reception Room (old save replaced)', s.room === 'reception' && s.lives === 5 && s.inventory.length === 0 && (await page.evaluate(() => window.__GENESIS__.state.ending)) === null);
 check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (await text('#coin-count')) === '3');
 
 {
@@ -699,17 +601,16 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   await look('terminal-01');
   await look('pod-07');
   await look('desk-drawer');
-  await look('bench-chip');
   await look('wall-clock');
   await solve('pz.arrival-clock');
   await interact('pod-07');
   await beginPuzzleFromPanel();
-  await solveSequence([1, 3, 0, 2, 3]);
+  await solveSequence([1, 3, 0]);
   await afterSolve();
   await settleCutscene();
   await sim(3);
   // before solving everything the exit door must have blocked: now it is solved. Walk to the end.
-  await intoNextRoom('reception', 'testing', 'TESTING ROOM');
+  await intoNextRoom('reception', 'testing', 'TESTING ROOM', null, null, { passage: true });
   // testing
   await interact('testing-terminal');
   await page.click('[data-choice="0"]'); // comply
@@ -721,6 +622,26 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   await look('tally-wall');
   await look('station-monitor');
   await solve('pz.days-lock', 'pz.station-pattern', 'pz.memory-station', 'pz.number-series');
+  // game over by wrong switch settings, then retry from the last autosave
+  await interact('switch-panel');
+  await beginPuzzleFromPanel();
+  for (let i = 0; i < 5 && (await dbg()).mode === 'puzzle'; i++) {
+    await page.click('#sw-confirm');
+    await sim(0.1);
+    await page.waitForTimeout(150);
+  }
+  await waitMode('gameover', 3000).catch(() => {});
+  s = await dbg();
+  const coinsAtGameOver = s.coins;
+  check('five wrong switch settings use all lives: game over', s.mode === 'gameover' && s.lives === 0 && (await visible('#gameover')), `mode=${s.mode} lives=${s.lives}`);
+  await shot('14-gameover');
+  const spotAtGameOver = s.player;
+  await page.click('#retry-btn');
+  await page.waitForTimeout(400);
+  s = await dbg();
+  check('Retry resumes exactly where the last autosave was, with full lives', s.room === 'testing' && s.lives === 5 && s.mode === 'playing' && Math.hypot(s.player.x - spotAtGameOver.x, s.player.z - spotAtGameOver.z) < 0.5, JSON.stringify([s.player, spotAtGameOver]));
+  check('nothing found or solved is lost by the Retry (journal, the solved puzzles)', s.journal.includes('jr.visitor-log') && s.flags['room.reception.solved'] === true && s.flags['puzzle.pz.days-lock.done'] === true && s.flags['puzzle.pz.number-series.done'] === true);
+  check('Retry keeps the Genesis coins', s.coins === coinsAtGameOver && (await text('#coin-count')) === String(coinsAtGameOver));
   await interact('switch-panel');
   await beginPuzzleFromPanel();
   for (const i of [0, 2, 3]) await page.click(`.sw[data-sw="${i}"]`);
@@ -734,67 +655,259 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   await afterSolve();
   await settleCutscene();
   await sim(3);
-  await intoNextRoom('testing', 'observation', 'OBSERVATION ROOM');
-  // observation: mandatory only
-  await look('cells');
-  await look('rec-processing');
-  await interact('records-console');
-  await closePanel();
-  await interact('records-console');
-  await beginPuzzleFromPanel();
-  for (const id of ['s04', 's06', 's05', 's02']) await page.click(`.ord-card[data-card="${id}"]`);
-  await page.click('#ord-submit');
-  await afterSolve();
-  await look('file-s04');
-  await look('vent');
-  await solve('pz.dots', 'pz.camera-feeds', 'pz.vitals-dials', 'pz.heartbeat', 'pz.missing-subject', 'pz.cell-release');
-  await settleCutscene();
-  await sim(3);
   s = await dbg();
-  check('run 2: only mandatory content done, restricted memo never read', !s.journal.includes('jr.restricted-memo') && s.flags['room.observation.solved']);
-  await intoNextRoom('observation', 'exit', 'EXIT CHAMBER');
-  // exit chamber: power the lock, then game over by wrong codes, then retry from the room's checkpoint
-  await interact('chamber-terminal');
-  await page.click('[data-choice="0"]'); // comply
-  await sim(0.1);
-  await closePanel();
-  await look('names-wall');
-  await solve('pz.power-grid', 'pz.last-question');
-  await interact('exit-lock');
-  await beginPuzzleFromPanel();
-  for (let i = 0; i < 5; i++) {
-    await enterCode('00000');
-    await sim(0.1);
-  }
-  await waitMode('gameover', 3000).catch(() => {});
-  s = await dbg();
-  const coinsAtGameOver = s.coins;
-  check('five wrong final codes use all lives: game over', s.mode === 'gameover' && s.lives === 0 && (await visible('#gameover')));
-  await shot('14-gameover');
-  await page.click('#retry-btn');
-  await page.waitForTimeout(400);
-  s = await dbg();
-  check('Retry returns to the start of the exit chamber, not the game start', s.room === 'exit' && s.lives === 5 && s.mode === 'playing');
-  check('earlier areas stay solved after Retry (digits and chip kept)', Object.keys(s.digits).length === 5 && s.inventory.includes('item.chip-s06') && s.flags['room.observation.solved'] === true);
-  check('the lock must be powered again after the retry', s.flags['exit.powered'] !== true);
-  check('Retry keeps the Genesis coins', s.coins === coinsAtGameOver && (await text('#coin-count')) === String(coinsAtGameOver));
-  await look('names-wall');
-  await solve('pz.power-grid', 'pz.last-question'); // skipped if the checkpoint kept them
-  await interact('exit-lock');
-  await beginPuzzleFromPanel();
-  await enterCode('46813');
-  await afterFinalCutscene();
+  check('run 2: only mandatory content done, the room is solved', s.flags['room.testing.solved'] === true && s.exitDoor === 'open', `exit=${s.exitDoor}`);
   await walkOut();
+  const finalDoor = await page.evaluate(() => ({ mode: window.__GENESIS__.mode, title: document.getElementById('panel-title').textContent, body: document.getElementById('panel-body').textContent }));
+  check('the end of the Testing corridor asks before the door out of the Arrival Wing', finalDoor.mode === 'panel' && /LEAVE THE ARRIVAL WING\?/.test(finalDoor.title), JSON.stringify(finalDoor));
+  // a whisper is waiting while the warning is open; going straight on must drop it
+  await page.evaluate(() => window.__GENESIS__._say04('Do not go yet.'));
+  check('a whisper waits while the warning is open', await page.evaluate(() => !!window.__GENESIS__._pending04));
+  await page.click('#panel-choices button[data-choice="0"]');
+  await sim(0.1);
+  check('going straight on silences Subject 04: no whisper follows through the door', await page.evaluate(() => !window.__GENESIS__._pending04 && !document.querySelector('#toasts .toast.whisper') && !(window.__GENESIS__.voice.current?.channel === 'whisper')));
+  await waitEnding();
+  s = await dbg();
+  const at = await text('#ending');
+  check('run 2 also ends on the Chapter 1 complete screen', s.mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 1 COMPLETE' && s.flags['chapter.ch1.done'] === true);
+  check('no Subject 04 count on the Chapter 1 screen', !/Left by Subject 04/.test(at));
+  await page.waitForTimeout(500);
+  await shot('15-chapter1-complete-run2');
+}
+
+// =================================================================== CHAPTER 2: THE FORGOTTEN SUBJECT (from the end of run 2)
+{
+  const before = await dbg();
+  check('Chapter 2: the Chapter 1 complete screen offers to continue', (await visible('#ending-next')) && /CHAPTER 2/.test(await text('#ending-next')));
+  await page.click('#ending-next');
+  await page.waitForTimeout(400);
+  let c = await dbg();
+  const label = await text('#room-name');
+  check('Chapter 2 starts in the Transfer Corridor, playing, with full lives', c.mode === 'playing' && c.room === 'transfer' && c.chapter === 'ch2' && c.lives === 5 && c.player.z > 4, `room=${c.room} mode=${c.mode} lives=${c.lives}`);
+  check('the HUD names the room: ROOM 1/3 \u00B7 TRANSFER CORRIDOR', label === 'ROOM 1/3 \u00B7 TRANSFER CORRIDOR', label);
+  check('the chapter banner is shown', /CHAPTER 2/.test(await text('#banner')));
+  check('no message from the end of Chapter 1 is left on screen', !/Kept for Chapter 2|Walk out through/.test(await text('#toasts')) && /Your evaluation continues/.test(await text('#toasts')));
+  check('the inventory and journal of Chapter 1 are kept', before.inventory.every((i) => c.inventory.includes(i)) && before.journal.every((j) => c.journal.includes(j)) && c.journal.includes('jr.visitor-log') && !c.inventory.some((i) => /s04/.test(i)));
+  check('the chapter checkpoint is saved on arrival', c.flags['room.ch2.r1.entered'] === true && c.flags['chapter.ch2.started'] === true && (await page.evaluate(() => window.__GENESIS__.save.checkpoint?.room)) === 'transfer');
+  await shot('16-ch2-transfer');
+  // A reload and Continue bring the player back into Chapter 2 (not to the Chapter 1 ending)
+  await page.evaluate(() => window.__GENESIS__.save.flush());
+  await page.reload();
+  await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+  await lightLoop();
+  check('the menu shows the Chapter 2 save', /Chapter 2/.test(await text('#menu-save-info')), await text('#menu-save-info'));
+  await page.click('#menu-continue');
+  await page.waitForTimeout(400);
+  c = await dbg();
+  check('Continue resumes Chapter 2 in the Transfer Corridor', c.mode === 'playing' && c.room === 'transfer');
+
+  // ---------------- Room 1: the Transfer Corridor
+  const t1 = await interact('transfer-terminal');
+  check('the transfer record lists Subject 04 with entries out of order and missing times', /SUBJECT 04/.test(t1) && /--:--/.test(t1) && !(await visible('#panel-action-btn')));
+  await closePanel();
+  await look('protocol-board');
+  await look('window-left');
+  const right = await interact('window-right');
+  check('looking at both sides shows the prepared room (optional evidence)', /SUBJECT 08/.test(right));
+  await closePanel();
+  await look('maint-cabinet');
+  c = await dbg();
+  check('Room 1 inspection unlocks Gate B', c.flags['room.transfer.inspected'] === true && c.door !== 'locked', `door=${c.door}`);
+  const lockedLog = await interact('transfer-terminal');
+  check('the transfer log stays locked until its missing times are found', /missing|no time/i.test(lockedLog) && !(await visible('#panel-action-btn')), lockedLog.slice(-120));
+  await closePanel();
+  // the locked cabinet rattles; once its dials are right it swings open, then closes again
+  await interact('maint-cabinet');
+  await sim(0.1);
+  const cabRattle = await part('maint-cabinet-door');
+  check('the locked maintenance cabinet rattles and stays shut', cabRattle?.rattling === true && cabRattle.open === 0, JSON.stringify(cabRattle));
+  await closePanel();
+  await solve('pz.ch2-cabinet');
+  await sim(0.9);
+  const cabOpen = await part('maint-cabinet-door');
+  check('solved: the cabinet door swings open', cabOpen?.open === 1 && !cabOpen.rattling, JSON.stringify(cabOpen));
+  const cab = await interact('maint-cabinet');
+  check('the opened cabinet holds the escort roster and a note: the destination was removed on purpose', /06:45/.test(cab) && /on purpose/.test(cab));
+  await closePanel();
+  await solve('pz.ch2-gate');
+  const g = await interact('gate-console');
+  check('the gate camera: the gate opened at 07:20 and nobody passed', /07:20/.test(g) && /Nobody passed/.test(g));
+  await closePanel();
+  await solve('pz.ch2-breaker');
+  // A "logical" order is wrong: the times decide
+  await interact('transfer-terminal');
+  await beginPuzzleFromPanel();
+  const livesBefore = (await dbg()).lives;
+  for (const id of ['request', 'escort', 'gate', 'amended', 'cleared']) await page.click(`.ord-card[data-card="${id}"]`);
+  await page.click('#ord-submit');
+  await sim(0.1);
+  check('a wrong transfer order costs a life', (await dbg()).lives === livesBefore - 1);
+  await page.keyboard.press('Escape');
+  await sim(0.2);
+  await solve('pz.ch2-transfer-log');
+  c = await dbg();
+  check('the filed log: TR-0447, withdrawn, no destination', c.journal.includes('jr.ch2-transfer-filed'));
+  // She waits until her own announcements are over (real speech time), then reacts
+  const reacted = await page.waitForFunction(() => document.getElementById('toasts').textContent.includes('That was careful work, Subject 07.'), null, { timeout: 30000 }).then(() => true, () => false);
+  check('NOVA reacts to the filed log kindly, in the Transfer Corridor', reacted, reacted ? '' : JSON.stringify(await page.evaluate(() => ({ later: window.__GENESIS__._novaLater, speaking: window.__GENESIS__.voice.speaking, mode: window.__GENESIS__.mode }))));
+  const grate = await interact('grate-note');
+  check('Subject 04\'s optional hidden clue under the grate points at drawer R', /Drawer R/.test(grate));
+  await closePanel();
+  await interact('intercom-t');
+  const asks = await page.evaluate(() => [...document.querySelectorAll('#panel-choices button')].map((b) => b.textContent));
+  check('NOVA can be asked about what was found', asks.some((t) => /Where was Subject 04 transferred/.test(t)) && asks.some((t) => /cleared the destination/.test(t)), asks.join(' | '));
+  const qi = asks.findIndex((t) => /Where was Subject 04 transferred/.test(t));
+  await page.click(`#panel-choices button[data-choice="${qi}"]`);
+  await sim(0.1);
+  const kindAnswer = await text('#panel-body');
+  check('in the Transfer Corridor NOVA is kind and supportive, even about Subject 04', kindAnswer.includes('I cannot say more about it right now. I am sorry.') && kindAnswer.includes('One step at a time'), kindAnswer.slice(0, 200));
+  check('no "unexpected answer" alarm for that question here', await page.evaluate(() => document.getElementById('panel').dataset.reaction !== 'unexpected'));
+  check('an unwanted question gets no punishment in Chapter 2', await page.evaluate(() => !window.__GENESIS__.punish.active && !window.__GENESIS__.punish.waiting));
+  await closePanel();
+  await sim(2);
+  c = await dbg();
+  check('Room 1 solved: its corridor exit opens', c.flags['room.transfer.solved'] === true && c.exitDoor === 'open', `exit=${c.exitDoor}`);
+  await intoNextRoom('transfer', 'archive', 'RECORDS ARCHIVE', async () => {
+    check('staying in Room 1 reveals what Subject 04 left there', await flag('stay.ch2.r1'));
+    await page.evaluate(() => window.__GENESIS__.voice.stop()); // NOVA has finished: Subject 04 may whisper now
+    let told = false;
+    for (let i = 0; i < 10 && !told; i++) { await sim(0.1); told = (await text('#toasts')).includes('2 things'); }
+    check('Subject 04 whispers that there are two things here', told);
+    // A hiding place opens like a drawer and closes again when the panel closes
+    await interact('s04-note-10');
+    await sim(0.8);
+    const coverOpen = await part('s04-cover-10');
+    await closePanel();
+    await sim(0.8);
+    const coverShut = await part('s04-cover-10');
+    check('Subject 04\'s hiding place slides open while it is looked into, and closes after', coverOpen?.open === 1 && coverShut?.open === 0, JSON.stringify([coverOpen, coverShut]));
+    await look('s04-note-14');
+    const inv = (await dbg()).inventory;
+    check('map piece B2 and half a keycard are found in the Transfer Corridor', inv.includes('item.s04-map-b2') && inv.includes('item.s04-keycard-half'));
+    const empty = await interact('s04-note-10');
+    check('opened again, the hiding place is empty', /EMPTY NOW/.test(await text('#panel-title')) && /empty/.test(empty));
+    await closePanel();
+    await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(g.room.data.door.x, -g.room.data.size.d / 2 - 1.0); });
+  });
+  check('ROOM 2/3 in the HUD', (await text('#room-name')) === 'ROOM 2/3 \u00B7 RECORDS ARCHIVE');
+
+  // ---------------- Room 2: the Records Archive
+  await look('index-terminal');
+  await look('photo-wall');
+  await look('personnel-drawers');
+  await look('server-racks');
+  c = await dbg();
+  check('Room 2 inspection unlocks the archive door', c.flags['room.archive.inspected'] === true);
+  await look('memo-template');
+  // Subject 04's file in the old records cabinet: its drawer slides out while it is read
+  const s04file = await interact('file-s04');
+  await sim(0.7);
+  const fileDrawer = await part('records-cabinet-drawer');
+  check('Subject 04\'s file: its drawer slides out', fileDrawer?.open === 1, JSON.stringify(fileDrawer));
+  check('the file says WITHDRAWN', /WITHDRAWN/i.test(s04file), s04file.slice(0, 100));
+  await closePanel();
+  await sim(0.7);
+  check('and slides back in when it is closed', (await part('records-cabinet-drawer'))?.open === 0);
+  await solve('pz.ch2-archive-search', 'pz.ch2-memo', 'pz.ch2-modified', 'pz.ch2-cycles', 'pz.ch2-tape');
+  c = await dbg();
+  check('the archive search used the reference from Room 1 and retrieved the cycle reports', c.journal.includes('jr.ch2-cycle-reports') && c.journal.includes('jr.ch2-tape') && c.journal.includes('jr.ch2-memo'));
+  await solve('pz.ch2-restricted');
+  c = await dbg();
+  check('the optional restricted drawer opens with the day from the hidden note', c.journal.includes('jr.ch2-restricted'));
+  await interact('archive-nova');
+  const aAsks = await page.evaluate(() => [...document.querySelectorAll('#panel-choices button')].map((b) => b.textContent));
+  const ai = aAsks.findIndex((t) => /photographs show three/.test(t));
+  await page.click(`#panel-choices button[data-choice="${ai}"]`);
+  await sim(0.1);
+  check('NOVA grows defensive about the records', (await text('#panel-body')).includes('These records are incomplete. Their contents should not be interpreted without the appropriate research context.'));
+  await shot('17-ch2-archive-nova');
+  await closePanel();
+  await sim(2);
+  check('Room 2 solved', (await flag('room.archive.solved')) && (await dbg()).exitDoor === 'open');
+  await intoNextRoom('archive', 'wing', 'OBSERVATION WING', null, null, { direct: true });
+  check('ROOM 3/3 in the HUD', (await text('#room-name')) === 'ROOM 3/3 \u00B7 OBSERVATION WING');
+
+  // ---------------- Room 3: the Observation Wing
+  await look('wing-cells');
+  await look('monitor-bank');
+  await look('booth-door');
+  await look('voice-console');
+  c = await dbg();
+  check('Room 3 inspection unlocks the wing door', c.flags['room.wing.inspected'] === true);
+  const notReady = await interact('presence-terminal');
+  check('the scan waits for every system of the wing', /NOT READY/.test(await text('#panel-title')) && !(await flag('ch2.presence.seen')), notReady.slice(0, 80));
+  await closePanel();
+  const signs = await page.evaluate(() => window.__GENESIS__.room.signs.map((x) => x.text));
+  check('the cells and the booth door carry signs', ['CELL 1', 'CELL 2 \u00B7 SUBJECT 04', 'CELL 3', 'CELL 4', 'OBSERVATION BOOTH \u00B7 RESTRICTED', 'WING DOOR \u00B7 EXIT'].every((t) => signs.includes(t)), signs.join(' | '));
+  const opened = await interact('hidden-compartment');
+  check('the keycard half from the Transfer Corridor opens the hatch (optional evidence)', (await flag('ch2.compartment.open')) && /they started 07/.test(opened));
+  await closePanel();
+  check('before its code the booth door blocks the way in', await page.evaluate(() => window.__GENESIS__.room.colliders.find((c) => c.id === 'booth-door-panel').enabled));
+  await solve('pz.ch2-booth');
+  const boothOpen = await interact('booth-door');
+  check('the opened booth invites the player inside', /Step inside/.test(boothOpen));
+  await closePanel();
+  // Walk into the booth with real key presses
+  await page.evaluate(() => { const g = window.__GENESIS__; g.player.teleport(-5.4, 2.4); g.cameraCtl.yaw = Math.PI / 2; g.cameraCtl.pitch = 0; });
+  await sim(0.2);
+  await page.keyboard.down('KeyW');
+  for (let i = 0; i < 8 && (await dbg()).player.x > -8.0; i++) await sim(0.25);
+  await page.keyboard.up('KeyW');
+  await page.evaluate(() => window.__GENESIS__.input.clear());
+  const inside = (await dbg()).player;
+  check('the player walks through the open booth door, into the booth', inside.x < -7.2 && inside.z > 1.8 && inside.z < 5.5, JSON.stringify(inside));
+  await shot('18a-ch2-booth-inside');
+  const log = await interact('booth-log');
+  check('inside, the log on the desk shows Subject 04 present after the official withdrawal', /Day 126: Subject 04 present/.test(log) && /withdrawn on day 112/.test(log) && (await dbg()).journal.includes('jr.ch2-booth-log'));
+  await closePanel();
+  // The journal keeps its scroll position when an entry low in the list is picked
+  await page.keyboard.press('KeyJ');
+  await sim(0.1);
+  const scroll = await page.evaluate(() => { const l = document.getElementById('jr-list'); l.scrollTop = l.scrollHeight; return { top: l.scrollTop, can: l.scrollHeight > l.clientHeight }; });
+  await page.locator('#jr-list .jr-item').last().click();
+  const after = await page.evaluate(() => document.getElementById('jr-list').scrollTop);
+  check('the journal list does not jump back to the top when an entry is picked', scroll.can && scroll.top > 0 && Math.abs(after - scroll.top) < 2, JSON.stringify({ ...scroll, after }));
+  await page.keyboard.press('KeyJ');
+  await sim(0.1);
+  await solve('pz.ch2-voice', 'pz.ch2-grid', 'pz.ch2-feeds');
+  // The life-sign scan
+  await interact('presence-terminal');
+  check('the scan runs', /RUNNING/.test(await text('#panel-title')));
+  await sim(3);
+  check('SUBJECT 04 \u2014 PRESENCE DETECTED', (await text('#panel-body')).includes('SUBJECT 04 \u2014 PRESENCE DETECTED'));
+  check('for a moment the figure shows clearly in the glass', await page.evaluate(() => window.__GENESIS__.room.shadow.panes.some((p) => p.alpha > 0.3)));
+  await shot('18-ch2-presence');
+  await sim(3);
+  check('then: NO ACTIVE SUBJECTS DETECTED', (await text('#panel-body')).includes('NO ACTIVE SUBJECTS DETECTED'));
+  await sim(2);
+  check('NOVA: "Your evaluation is becoming increasingly irregular, Subject 07. We will continue."', (await text('#panel-body')).includes('Your evaluation is becoming increasingly irregular, Subject 07. We will continue.') && (await text('#panel-title')) === 'NOVA');
+  c = await dbg();
+  check('the scan completes the wing', c.flags['ch2.presence.seen'] === true && c.journal.includes('jr.ch2-scan'));
+  await closePanel();
+  await sim(3);
+  c = await dbg();
+  check('Room 3 solved: the way out of the chapter opens', c.flags['room.wing.solved'] === true && c.exitDoor === 'open', `exit=${c.exitDoor}`);
+  await walkOut();
+  check('the last door of the chapter is one way too', (await dbg()).mode === 'panel' && /LEAVING THE OBSERVATION WING/.test(await text('#panel-title')));
+  await page.click('#panel-choices button[data-choice="0"]');
   await page.waitForFunction(() => window.__GENESIS__.mode === 'ending', null, { timeout: 20000 }).catch(async () => {
     for (let i = 0; i < 14 && (await dbg()).mode !== 'ending'; i++) await sim(0.5);
   });
-  check('walking straight out, without looking into the glass, NOVA says nothing more', !(await flag('nova.glass.calmed')));
-  s = await dbg();
-  const at = await text('#ending');
-  check('Ending A: the compliant subject', s.ending === 'A' && at.includes('COMPLIANT SUBJECT'));
-  check('Ending A text: congratulations, no "remember" line, next chapter', at.includes('Congratulations, Subject 07. Your performance exceeded expectations.') && !at.includes('not supposed to remember') && at.includes('CHAPTER 2'));
+  c = await dbg();
+  const end = await text('#ending');
+  check('the chapter-complete screen appears', c.mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 2 COMPLETE' && (await text('#ending-title')) === 'THE FORGOTTEN SUBJECT');
+  check('it leads on to Chapter 3, with no button to a chapter that is not built yet', /CHAPTER 3/.test(end) && !(await visible('#ending-next')));
+  check('chapter completion is saved', c.flags['chapter.ch2.done'] === true && c.flags['room.ch2.r3.done'] === true);
+  check('the screen counts the restricted file and what Subject 04 left in this chapter', /Restricted files opened\s*1/.test(end) && /Left by Subject 04 in this chapter\s*2 \/ 8/.test(end), end.match(/Left by[^\n]*/)?.[0] ?? '');
   await page.waitForTimeout(500);
-  await shot('15-ending-A');
+  await shot('19-ch2-complete');
+  await page.evaluate(() => window.__GENESIS__.save.flush());
+  await page.reload();
+  await page.waitForFunction(() => !!window.__GENESIS__, null, { timeout: 15000 });
+  await lightLoop();
+  await page.click('#menu-continue');
+  await page.waitForTimeout(400);
+  check('Continue after Chapter 2 shows its completion screen again', (await dbg()).mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 2 COMPLETE');
 }
 
 // =================================================================== corrupt save
@@ -812,5 +925,5 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
 
 check('no console or page errors during the run', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
-console.log(failures ? `\n${failures} browser check(s) FAILED.` : '\nAll browser tests passed (Phase 3: four rooms, both endings).');
+console.log(failures ? `\n${failures} browser check(s) FAILED.` : '\nAll browser tests passed (Chapter 1: the Arrival Wing, two runs; Chapter 2: three rooms to the end).');
 process.exit(failures ? 1 : 0);

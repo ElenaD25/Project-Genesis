@@ -50,7 +50,7 @@ export class DialogueManager {
     if (!def) return null;
     const entry = def.entry.find((e) => evaluate(e.when, this._ctx()));
     if (!entry) return null;
-    this.active = { id, node: entry.node, reaction: null, changed: null, finished: false, intro };
+    this.active = { id, node: entry.node, reaction: null, finished: false, intro };
     if (def.journal && this.journal) this.journal.add(def.journal);
     this.bus.emit('dialogue:started', { id });
     return this._arrive();
@@ -101,7 +101,6 @@ export class DialogueManager {
     const lines = (node.intro ? this.active.intro : node.lines)
       .filter((l) => typeof l === 'string' || evaluate(l.when, this._ctx()))
       .map((l) => (typeof l === 'string' ? l : l.text));
-    if (this.active.changed) lines.unshift(this.active.changed);
     const ended = this._ended();
     const options = this._options().map((c, index) => ({ index, text: c.text, asked: this._used(c) }));
     return {
@@ -124,7 +123,6 @@ export class DialogueManager {
     if (!c || this._used(c)) return null; // an answer already used is unavailable
     const next = Array.isArray(c.next) ? c.next[0] : c.next;
     this.state.setFlag(this._askedFlag(c), true);
-    this.active.changed = null;
     this.active.reaction = null;
     this.active.topic = c.topic ?? null;
     if (c.choice) {
@@ -134,8 +132,6 @@ export class DialogueManager {
       if (recorded === undefined) {
         this.state.narrative.choices[key] = value;
         this.bus.emit('dialogue:choice', { id: this.active.id, key, value });
-      } else if (recorded !== value) {
-        this.active.changed = this._def().changed?.[value] ?? null;
       }
     }
     if (c.sets) this.state.setFlag(c.sets, true);

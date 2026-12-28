@@ -18,6 +18,7 @@ export class JournalUI {
     if (this.selected) this.onRead(this.selected);
     this.render();
     this.root.classList.remove('hidden');
+    this.root.querySelector('#jr-item-sel')?.scrollIntoView({ block: 'nearest' }); // opening: show the selected entry
   }
 
   close() {
@@ -25,6 +26,8 @@ export class JournalUI {
   }
 
   render() {
+    // Keep the list where it was scrolled to: picking an entry low in the list must not jump it back to the top
+    const listTop = this.root.querySelector('#jr-list')?.scrollTop ?? 0;
     const entries = this.getEntries();
     const sel = entries.find((e) => e.id === this.selected);
     this.root.replaceChildren(
@@ -49,7 +52,7 @@ export class JournalUI {
                         ...es.map((e) =>
                           h(
                             'button',
-                            { class: `jr-item ${e.id === this.selected ? 'sel' : ''}`, 'data-entry': e.id, onclick: () => ((this.selected = e.id), this.onRead(e.id), this.render()) },
+                            { class: `jr-item ${e.id === this.selected ? 'sel' : ''}`, id: e.id === this.selected ? 'jr-item-sel' : null, 'data-entry': e.id, onclick: () => ((this.selected = e.id), this.onRead(e.id), this.render()) },
                             e.title,
                             e.unread ? h('i', { class: 'new' }, 'NEW') : null,
                             e.optional ? h('em', {}, 'OPTIONAL') : null,
@@ -64,5 +67,7 @@ export class JournalUI {
         h('div', { class: 'holo-foot' }, 'Press ', h('span', { class: 'key' }, 'J'), ' or ', h('span', { class: 'key' }, 'ESC'), ' to close'),
       ),
     );
+    const list = this.root.querySelector('#jr-list');
+    if (list) list.scrollTop = listTop;
   }
 }

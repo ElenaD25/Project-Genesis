@@ -259,31 +259,20 @@ for (const dt of [1 / 60, 0.05]) {
   bus.on('objective:completed', (e) => ev.push('done:' + e.objective.id));
   bus.on('room:inspected', () => ev.push('room'));
 
-  check('starts at 0/4 required', om.counts().done === 0 && om.counts().total === 4);
-  check('chip task is hidden at first', !om.snapshot().items.some((i) => i.id === 'obj.chip'));
+  check('starts at 0/3 required (Chapter 1: no chip task any more)', om.counts().done === 0 && om.counts().total === 3);
+  check('the chip task is gone with Subject 04 from Chapter 1', !set.objectives.some((o) => o.id === 'obj.chip'));
   state.setFlag('terminal.read');
   state.setFlag('pod.inspected');
-  check('2/4 after terminal and pod', om.counts().done === 2);
-  state.setFlag('desk.log.read');
-  check('reading the log reveals the chip task', ev.includes('rev:obj.chip') && om.snapshot().items.some((i) => i.id === 'obj.chip'));
+  check('2/3 after terminal and pod', om.counts().done === 2);
   state.setFlag('glass.examined');
-  check('optional task does not count or finish the room', om.counts().done === 3 && !ev.includes('room'));
-  state.setFlag('chip.found');
-  check('room:inspected fires after the 4th required task', ev.filter((e) => e === 'room').length === 1 && state.getFlag(set.groups[0].completeFlag));
-  check('completion event comes before room:inspected', ev.indexOf('done:obj.chip') < ev.indexOf('room'));
+  check('optional task does not count or finish the room', om.counts().done === 2 && !ev.includes('room'));
+  state.setFlag('desk.log.read');
+  check('room:inspected fires after the 3rd required task', ev.filter((e) => e === 'room').length === 1 && state.getFlag(set.groups[0].completeFlag));
+  check('completion event comes before room:inspected', ev.indexOf('done:obj.log') < ev.indexOf('room'));
   check('follow-up task is revealed after inspection', ev.includes('rev:obj.proceed'));
   state.setFlag('terminal.read', true);
-  state.setFlag('chip.found', true);
-  check('repeating a flag does not repeat events', ev.filter((e) => e === 'room').length === 1 && ev.filter((e) => e === 'done:obj.chip').length === 1);
-
-  // Finding the chip before the log still counts, without a pointless "new task" toast
-  const bus2 = new EventBus();
-  const st2 = new GameState(bus2);
-  const om2 = new ObjectiveManager({ bus: bus2, state: st2, set });
-  const ev2 = [];
-  bus2.on('objective:revealed', (e) => ev2.push('rev:' + e.objective.id));
-  st2.setFlag('chip.found');
-  check('chip found early still completes its task', om2.counts().done === 1 && !ev2.includes('rev:obj.chip'));
+  state.setFlag('desk.log.read', true);
+  check('repeating a flag does not repeat events', ev.filter((e) => e === 'room').length === 1 && ev.filter((e) => e === 'done:obj.log').length === 1);
 }
 
 // 11. Hints: progressive, capped, per-task; NOVA offers gentle nudges when idle
@@ -365,7 +354,12 @@ for (const dt of [1 / 60, 0.05]) {
   const panelSays = (fl, left = 3) => resolveContent(panel, (f) => fl.includes(f), { done: 4, total: 4, left }).lines.join(' ');
   check('door unlocked but tasks left: the panel does not say inspection complete', !/Inspection complete/.test(panelSays(['room.reception.inspected'])) && /still open: 3/.test(panelSays(['room.reception.inspected'])));
   check('all tasks done but the corridor exit not open yet: still not complete', !/Inspection complete/.test(panelSays(['room.reception.inspected', 'room.reception.solved'], 0)));
-  check('all tasks done and the corridor exit open: inspection complete', /Inspection complete/.test(panelSays(['room.reception.inspected', 'room.reception.solved', 'room.reception.exitOpen'], 0)));
+  // The Reception is the first area of Room 1: its panel says "area cleared"; "inspection complete" belongs to the whole room
+  const cleared = panelSays(['room.reception.inspected', 'room.reception.solved', 'room.reception.exitOpen'], 0);
+  check('first area done and its corridor exit open: "area cleared", not yet inspection complete', /every task in this area is done/i.test(cleared) && !/Inspection complete/.test(cleared), cleared);
+  const tpanel = ROOMS.testing.interactables.find((i) => i.id === 'door-panel');
+  const tSays = (fl) => resolveContent(tpanel, (f) => fl.includes(f), { done: 4, total: 4, left: 0 }).lines.join(' ');
+  check('Room 1 complete only when both of its areas are done and the exit is open', /Inspection complete/.test(tSays(['room.testing.inspected', 'room.reception.solved', 'room.testing.solved', 'room.testing.exitOpen'])) && !/Inspection complete/.test(tSays(['room.testing.inspected', 'room.testing.solved', 'room.testing.exitOpen'])));
 }
 
 console.log(failures === 0 ? '\nAll Phase 1 logic tests passed.' : `\n${failures} test(s) FAILED.`);

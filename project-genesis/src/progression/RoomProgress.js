@@ -1,7 +1,6 @@
 /**
  * Room-level progress (DOM-free). A room is "solved" when every mandatory puzzle assigned to it
  * (puzzle.room) is complete. That sets flag room.<id>.solved and emits room:solved { id }.
- * The exit chamber is not solved this way: its keypad opens the final scene.
  */
 export class RoomProgress {
   constructor({ bus, state, puzzles, rooms }) {
@@ -24,7 +23,7 @@ export class RoomProgress {
   check(roomId) {
     if (this.isSolved(roomId)) return false;
     const req = this.mandatoryFor(roomId);
-    if (!req.length || roomId === 'exit') return false;
+    if (!req.length) return false;
     if (!req.every((p) => this.state.puzzles[p.id]?.completed)) return false;
     this.state.setFlag(`room.${roomId}.solved`, true);
     this.bus.emit('room:solved', { id: roomId });

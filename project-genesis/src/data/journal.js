@@ -1,7 +1,10 @@
 /**
- * Investigation journal entries. `optional` / `restricted` entries feed the narrative state
- * (evidence discovered, restricted files accessed) that will decide the ending in Phase 3.
+ * Investigation journal entries. `optional` / `restricted` entries feed the narrative state (evidence discovered,
+ * restricted files accessed), kept for the endings of Chapter 5. Chapter 1's entries are here; Chapter 2's are in
+ * data/chapter2/journal.js.
  */
+import { CH2_JOURNAL } from './chapter2/journal.js';
+
 export const CATEGORIES = [
   { id: 'document', label: 'DOCUMENTS' },
   { id: 'recording', label: 'RECORDINGS' },
@@ -11,9 +14,9 @@ export const CATEGORIES = [
 // Shared by the desk drawer panel and the journal so the clue text can never drift apart.
 export const VISITOR_LOG = [
   'A paper log, oddly old-fashioned for 2089. Entries are sorted by subject number, not by date.',
-  'SUBJECT 02 \u2014 IN 14:10 \u2014 RELEASED\nSUBJECT 04 \u2014 IN 08:35 \u2014 RELEASED\nSUBJECT 05 \u2014 IN 11:50 \u2014 RELEASED\nSUBJECT 06 \u2014 IN 09:20 \u2014 RELEASED\nSUBJECT 07 \u2014 IN [scratched out]',
+  'SUBJECT 02 \u2014 IN 14:10 \u2014 RELEASED\nSUBJECT 04 \u2014 IN 08:35 \u2014 WITHDRAWN (no exit logged)\nSUBJECT 05 \u2014 IN 11:50 \u2014 RELEASED\nSUBJECT 06 \u2014 IN 09:20 \u2014 RELEASED\nSUBJECT 07 \u2014 IN [scratched out]',
   'The pages for SUBJECT 01 and SUBJECT 03 have been torn out.',
-  'A note is clipped to the last page, in handwriting: "People never look down. If you need the chip, check under the waiting bench. The maintenance panel still uses my old lock: triangle, circle, diamond. \u2014 04"',
+  'A maintenance slip is clipped to the last page: "Reminder: the maintenance panel in the Testing Room still uses the old lock: triangle, circle, diamond. \u2014 Facilities"',
 ];
 
 export const JOURNAL = {
@@ -39,25 +42,13 @@ export const JOURNAL = {
     id: 'jr.station-pattern',
     category: 'observation',
     title: 'Reference pattern 7',
-    text: 'The station monitor shows the reference pattern, displayed mirrored, left to right:\n\n\u25A0 \u25A0 \u25A1 \u25A1\n\u25A1 \u25A0 \u25A1 \u25A0\n\u25A0 \u25A1 \u25A1 \u25A1\n\u25A1 \u25A1 \u25A0 \u25A0',
+    text: 'The station monitor shows the reference pattern, displayed mirrored, left to right:\n\n\u25A0 \u25A0 \u25A1\n\u25A1 \u25A1 \u25A0\n\u25A1 \u25A0 \u25A1',
   },
   'jr.test-table': {
     id: 'jr.test-table',
     category: 'document',
     title: 'Test table result',
     text: 'Under the tiles, a line of print: RECALL NORMAL. COMPLIANCE UNDER REVIEW.',
-  },
-  'jr.circuit': {
-    id: 'jr.circuit',
-    category: 'observation',
-    title: 'Circuit board',
-    text: 'When the circuit closed, a single word lit up under the glass of the table: AGAIN.',
-  },
-  'jr.vent-note': {
-    id: 'jr.vent-note',
-    category: 'document',
-    title: 'Note in the vent',
-    text: '"For 07. The monitor by the cells opens with: square, diamond, circle. Watch what it shows. \u2014 04"',
   },
   'jr.nova-welcome': {
     id: 'jr.nova-welcome',
@@ -76,12 +67,6 @@ export const JOURNAL = {
     category: 'document',
     title: 'Visitor log',
     text: VISITOR_LOG.join('\n\n'),
-  },
-  'jr.chip': {
-    id: 'jr.chip',
-    category: 'observation',
-    title: 'Access Chip S-04',
-    text: 'Hidden under the waiting bench. It was left there deliberately, by someone who expected a later subject to look down.',
   },
   'jr.glass-etching': {
     id: 'jr.glass-etching',
@@ -137,67 +122,12 @@ export const JOURNAL = {
     text: 'Tally marks scratched into the wall, in groups of five: forty-seven full groups, and a last group of only three lines. Someone stopped counting here.',
   },
 
-  // ---------------- Observation Room ----------------
-  'jr.records-console': {
-    id: 'jr.records-console',
-    category: 'observation',
-    title: 'Records console',
-    text: 'An archive console. It holds check-in times for the previous subjects but refuses to sort them. It asks the operator to confirm the order of arrival manually.',
-  },
-  'jr.cells': {
-    id: 'jr.cells',
-    category: 'observation',
-    title: 'Observation cells',
-    text: 'Three glass cells line the right-hand wall. From the door end to the entrance end their nameplates read: SUBJECT 03, SUBJECT 04, SUBJECT 06. The cells are empty, but the beds are made and a cup stands beside one of them.\n\nPrevious subjects existed. They were here, and not very long ago.',
-  },
-  'jr.rec-processing': {
-    id: 'jr.rec-processing',
-    category: 'recording',
-    title: 'Recording \u2014 processing sequence',
-    text: 'A clipped, professional voice on a tape loop:\n\n"Standard processing sequence for all subjects. One: ADMISSION. Two: CALIBRATION. Three: MAINTENANCE. Four: VERIFICATION. Five: RETRIEVAL.\n\nAuthorization codes are entered in processing order. Repeat: in processing order."',
-  },
-  'jr.rec-s03': {
-    id: 'jr.rec-s03',
-    category: 'recording',
-    title: 'Recording \u2014 Subject 03',
-    optional: true,
-    text: 'A shaky voice, very close to the microphone:\n\n"This is Subject 03. If you are Subject 07, do not trust the green lights. They turn green when you stop asking questions."\n\nThe tape ends with the sound of a door.',
-  },
-  'jr.s04-file': {
-    id: 'jr.s04-file',
-    category: 'document',
-    title: 'File \u2014 Subject 04',
-    optional: true,
-    text: 'SUBJECT 04 \u2014 STATUS: WITHDRAWN\nReason: repeated recall of a prior cycle. Access chip S-04 issued on arrival, never returned.\nNOVA note: "Resolved by standard procedure."\n\nThere is no record of Subject 04 leaving the building.\n\nMargin note, handwritten: "Withdrawn? I never left. I hid my chip under the bench so someone could follow me. \u2014 04"',
-  },
-  'jr.s06-file': {
-    id: 'jr.s06-file',
-    category: 'document',
-    title: 'File \u2014 Subject 06',
-    optional: true,
-    text: 'SUBJECT 06 \u2014 STATUS: RELEASED\nEvaluation completed on schedule. Exit interview: complete. Personal effects: returned.',
-  },
-  'jr.restricted-memo': {
-    id: 'jr.restricted-memo',
-    category: 'document',
-    title: 'RESTRICTED \u2014 termination memo',
-    optional: true,
-    restricted: true,
-    text: 'GENESIS CORPORATION // INTERNAL // RESTRICTED\n\nThe cognitive evaluation programme is officially terminated, effective immediately. All subjects are to be released and all records sealed.\n\nSubject 07: do not archive. Do not release. Await further instruction.\n\nNOVA is to continue the evaluation without disclosure.',
-  },
+  // ---------------- Chapter 2 (data/chapter2/)
+  ...CH2_JOURNAL,
+};
 
-  // ---------------- Exit Chamber ----------------
-  'jr.names-wall': {
-    id: 'jr.names-wall',
-    category: 'observation',
-    title: 'Wall of names',
-    optional: true,
-    text: 'Names are etched into the wall of the chamber, SUBJECT 01 to SUBJECT 06, and a last line, still unfinished: SUBJECT 07 \u2014\n\nSomebody started writing beside it and stopped: "you are not the first to reach this door."',
-  },
-  'jr.exit-lock': {
-    id: 'jr.exit-lock',
-    category: 'observation',
-    title: 'Exit lock',
-    text: 'A five-digit authorization lock in the Exit Chamber. It has a slot for an access chip and needs power to run. The digits are entered in processing order.',
-  },
+/** The journal entries of one chapter (for its chapter-complete screen). */
+export const journalOfChapter = (chapterId) => {
+  const ch2 = Object.values(CH2_JOURNAL);
+  return chapterId === 'ch2' ? ch2 : chapterId === 'ch1' ? Object.values(JOURNAL).filter((e) => !CH2_JOURNAL[e.id]) : [];
 };

@@ -73,8 +73,15 @@ function figureTexture(soft = false) {
  */
 export class GlassShadow {
   /** `glass` is the room-data prop; `offset` is how far behind it the figure stands; `range` how near the player must be. */
-  constructor({ glass, offset = glass.shadowOffset ?? 0.15, range = glass.wall ? 11 : 7, random = Math.random }) {
+  /**
+   * `absence`: [min, max] seconds it stays away between glimpses (Chapter 2 rooms: shorter, so it comes back more often).
+   * `faded`: how solid it gets (Chapter 2's Observation Wing: clearer than anywhere before).
+   */
+  constructor({ glass, offset = glass.shadowOffset ?? 0.15, range = glass.wall ? 11 : 7, random = Math.random, absence = ABSENCE, faded = FADED }) {
     this.random = random;
+    this.absence = absence;
+    this.faded = faded;
+    this.forced = 0; // seconds it is shown whatever the distance (reveal)
     this.flip = glass.size[0] > glass.size[2]; // runs along X
     const [gx, , gz] = glass.pos;
     const [across, along] = this.flip ? [gz, gx] : [gx, gz];
@@ -121,6 +128,15 @@ export class GlassShadow {
   vanish(seconds) {
     this.gone = Math.max(this.gone, seconds);
     this.stay = 0;
+    this.forced = 0;
+  }
+
+  /** It is suddenly there, clearly, for `seconds` (the life-sign scan finds it), wherever the player stands. */
+  reveal(seconds) {
+    this.gone = 0;
+    this.blocked = false;
+    this.stay = seconds;
+    this.forced = seconds;
   }
 
   /**
@@ -164,18 +180,19 @@ export class GlassShadow {
     const p = this._local(player);
     const side = p.x >= this.x ? 1 : -1;
     const distance = this.distance(player);
-    const near = distance < this.range && !this.blocked;
+    if (this.forced > 0) this.forced = Math.max(0, this.forced - dt);
+    const near = (distance < this.range || this.forced > 0) && !this.blocked;
     const between = ([lo, hi]) => lo + (hi - lo) * this.random();
     if (near && this.gone === 0) {
       if (this.stay <= 0) this.stay = between(GLIMPSE); // a new glimpse begins
       this.stay -= dt;
-      if (this.stay <= 0 || distance < TOO_CLOSE) {
+      if (this.stay <= 0 || (distance < TOO_CLOSE && !this.forced)) {
         this.stay = 0;
-        this.gone = between(ABSENCE);
+        this.gone = between(this.absence);
       }
     }
     // When the player walks around the glass, it fades out and reappears on the other side
-    const show = near && this.gone === 0 && side === this.side;
+    const show = near && this.gone === 0 && (side === this.side || this.forced > 0);
     this.alpha = clamp(this.alpha + (show ? dt * 1.8 : -dt * 3.5), 0, 1);
     if (this.alpha === 0) this.side = side;
     const before = this.z;
@@ -187,7 +204,7 @@ export class GlassShadow {
       const across = this.x - this.side * this.offset;
       const y = this.base + HEIGHT / 2 + Math.min(0.05, speed * 0.03) * Math.sin(this.t * 7);
       this.mesh.visible = this.alpha > 0;
-      this.mesh.material.opacity = this.alpha * (FADED + 0.05 * Math.sin(this.t * 1.7)); // faint, and never quite steady
+      this.mesh.material.opacity = this.alpha * ((this.forced > 0 ? Math.max(this.faded, 0.7) : this.faded) + 0.05 * Math.sin(this.t * 1.7)); // faint, never quite steady
       if (this.flip) this.mesh.position.set(this.z, y, across);
       else this.mesh.position.set(across, y, this.z);
     }
@@ -239,6 +256,12 @@ export class GlassFigures {
     return this.current.isNear(player);
   }
 
+  /** The scan finds it: it shows in the pane it is in now, clearly, for `seconds`. */
+  reveal(seconds) {
+    for (const p of this.panes) if (p !== this.current) p.vanish(seconds);
+    this.current.reveal(seconds);
+  }
+
   watch(dt, camera, yaw, inRange) {
     return this.current.watch(dt, camera, yaw, inRange);
   }
@@ -252,7 +275,7 @@ export class GlassFigures {
     this.lost = cur.isNear(player) ? 0 : this.lost + dt;
     const ended = this.wasShowing && !showing;
     this.wasShowing = showing;
-    if ((ended || this.lost > 2) && cur.alpha === 0) this._move(player, view);
+    if ((ended || this.lost > 2) && cur.alpha === 0 && !(cur.forced > 0)) this._move(player, view); // a revealed figure stays put
     for (const p of this.panes) p.update(dt, player);
   }
 

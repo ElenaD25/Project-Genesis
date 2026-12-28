@@ -48,6 +48,7 @@ export class UIManager {
     on('retry-btn', () => handlers.onRetry());
     on('go-menu', () => handlers.onMainMenu());
     on('ending-menu', () => handlers.onMainMenu());
+    on('ending-next', () => handlers.onNextChapter?.());
     on('confirm-yes', () => handlers.onConfirmNew());
     on('confirm-no', () => this.showConfirm(false));
 
@@ -56,48 +57,8 @@ export class UIManager {
     $('set-voice').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-voice-name').addEventListener('change', () => handlers.onSettings(this.readSettings()));
     $('set-diff').addEventListener('change', () => handlers.onSettings(this.readSettings()));
-    this._buildAsk();
   }
 
-  /**
-   * The free-question box under a NOVA panel. While the player types, the game's own keys (E, F, H, 1-4, WASD)
-   * stay out of it; ESC still closes the panel. T or a click puts the cursor in the box.
-   */
-  _buildAsk() {
-    this.askInput = h('input', { id: 'nova-ask-input', type: 'text', maxlength: '140', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ask NOVA anything…  (press T to type, Enter to ask)' });
-    this.askForm = h(
-      'form',
-      {
-        id: 'nova-ask',
-        class: 'hidden',
-        onsubmit: (e) => {
-          e.preventDefault();
-          const text = this.askInput.value.trim();
-          if (!text) return;
-          this.askInput.value = '';
-          this.askInput.blur(); // E closes the panel again; T types the next question
-          this.handlers.onAsk?.(text);
-        },
-      },
-      this.askInput,
-      h('button', { type: 'submit', class: 'btn small-btn', id: 'nova-ask-btn' }, 'ASK'),
-    );
-    const keep = (e) => {
-      if (e.code !== 'Escape') e.stopPropagation();
-    };
-    this.askInput.addEventListener('keydown', keep);
-    this.askInput.addEventListener('keyup', keep);
-    this.askedLine = h('div', { id: 'panel-asked', class: 'hidden' });
-    this.el.panelBody.before(this.askedLine);
-    this.el.panelAction.after(this.askForm);
-  }
-
-  /** Puts the cursor in NOVA's question box (key T). */
-  focusAsk() {
-    if (this.askForm.classList.contains('hidden')) return false;
-    this.askInput.focus();
-    return true;
-  }
 
   readSettings() {
     return {
@@ -200,10 +161,16 @@ export class UIManager {
     this.el.gameover.classList.toggle('hidden', !v);
   }
 
-  /** The final screen. Lines fade in one after another (CSS delay); `stats` is a list of [label, value]. */
-  showEnding(v, ending = null, stats = []) {
+  /**
+   * The final screen of a chapter. Lines fade in one after another (CSS delay); `stats` is a list of [label, value].
+   * `next`: label of the button that goes on to the next chapter (hidden when there is none).
+   */
+  showEnding(v, ending = null, stats = [], { next = null } = {}) {
     if (v && ending) {
-      this.$('ending-tag').textContent = `ENDING ${ending.id}`;
+      this.$('ending-tag').textContent = ending.tag ?? `ENDING ${ending.id}`;
+      const nb = this.$('ending-next');
+      nb.textContent = next ?? '';
+      nb.classList.toggle('hidden', !next);
       this.$('ending-title').textContent = ending.title;
       this.$('ending-lines').replaceChildren(
         ...ending.lines.map((text, i) => {
@@ -224,12 +191,7 @@ export class UIManager {
    * `action` = { label } shows "Press F - label" under the panel. A choice with `asked` is shown as already used.
    * `reaction` = 'expected' | 'unexpected' shows how NOVA took the last answer.
    */
-  /** `ask`: offer the free-question box (NOVA panels). `asked`: the question the player typed, shown above NOVA's reply. */
-  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, mood = 'calm', novaLines = false, ask = false, asked = null }) {
-    this.askForm.classList.toggle('hidden', !ask);
-    if (!ask) this.askInput.blur();
-    this.askedLine.classList.toggle('hidden', !asked);
-    this.askedLine.textContent = asked ? `You: \u201C${asked}\u201D` : '';
+  showPanel({ tag, title, lines, action, choices = null, choicesLabel = null, reaction = null, mood = 'calm', novaLines = false }) {
     if (novaLines) this.face.show(mood);
     else this.face.hide();
     this.el.panel.classList.toggle('with-face', novaLines);
@@ -279,8 +241,6 @@ export class UIManager {
 
   hidePanel() {
     this.face.hide();
-    this.askInput.blur();
-    this.askInput.value = '';
     this.el.panel.classList.add('hidden');
   }
 
