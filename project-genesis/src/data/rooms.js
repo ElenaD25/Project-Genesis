@@ -18,6 +18,7 @@ import {
   s04Stash,
 } from './roomKit.js';
 import { CH2_ROOMS } from './chapter2/rooms.js';
+import { CH3_ROOMS } from './chapter3/rooms.js';
 
 /**
  * Room definitions (data-driven). Coordinates are metres; Y is up.
@@ -522,4 +523,5 @@ export const ROOMS = {
 
   // =========================================================== CHAPTER 2 (data/chapter2/rooms.js)
   ...CH2_ROOMS,
+  ...CH3_ROOMS,
 };

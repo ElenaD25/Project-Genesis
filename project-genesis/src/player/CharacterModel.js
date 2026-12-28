@@ -144,6 +144,17 @@ export class CharacterModel {
     this.kneeR.rotation.x = Math.max(0, Math.cos(this.phase)) * (running ? 1.1 : 0.6) * m;
     this.elbowL.rotation.x = this.elbowR.rotation.x = -(0.12 + (running ? 0.9 : 0.25) * m);
     this.body.position.y = Math.abs(Math.sin(this.phase)) * (running ? 0.06 : 0.035) * m;
+    // In the air: knees drawn up, arms lifted for balance
+    this.air = (this.air ?? 0) + ((this.airborne ? 1 : 0) - (this.air ?? 0)) * (1 - Math.exp(-14 * dt));
+    if (this.air > 0.01) {
+      const a = this.air;
+      this.legL.rotation.x = this.legL.rotation.x * (1 - a) - 0.55 * a;
+      this.legR.rotation.x = this.legR.rotation.x * (1 - a) - 0.25 * a;
+      this.kneeL.rotation.x = this.kneeL.rotation.x * (1 - a) + 0.9 * a;
+      this.kneeR.rotation.x = this.kneeR.rotation.x * (1 - a) + 0.6 * a;
+      this.armL.rotation.x = this.armL.rotation.x * (1 - a) - 0.5 * a;
+      this.armR.rotation.x = this.armR.rotation.x * (1 - a) - 0.5 * a;
+    }
     // Standing still: a slow breath and a small turn of the head
     this.head.rotation.y = 0.12 * Math.sin(this.breath * 0.35) * (1 - m);
     this.head.position.y = 1.7 + 0.004 * Math.sin(this.breath * 1.6) * (1 - m);

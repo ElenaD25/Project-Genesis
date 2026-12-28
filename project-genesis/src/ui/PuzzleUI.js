@@ -159,7 +159,8 @@ export class PuzzleUI {
 
   // ---- order (deduction) ----
   _order(def) {
-    const { cards, solution } = def.config;
+    // Optional wording per puzzle (the defaults are Chapter 1's arrival order).
+    const { cards, solution, firstLabel = 'EARLIEST', lastLabel = 'LATEST', instruction = 'Place the subjects, earliest arrival first. Click a placed card to take it back.' } = def.config;
     let placed = [];
     this.locked = false;
     const slots = h('div', { class: 'ord-slots', id: 'ord-slots' });
@@ -174,7 +175,7 @@ export class PuzzleUI {
           return h(
             'button',
             { class: `ord-slot ${c ? 'filled' : ''}`, 'data-slot': i, onclick: () => c && ((placed = placed.slice(0, i)), draw()) },
-            h('b', {}, i === 0 ? 'EARLIEST' : i === solution.length - 1 ? 'LATEST' : `#${i + 1}`),
+            h('b', {}, i === 0 ? firstLabel : i === solution.length - 1 ? lastLabel : `#${i + 1}`),
             c ? c.label : '\u2014',
           );
         }),
@@ -194,7 +195,7 @@ export class PuzzleUI {
         draw();
       } else submitBtn.disabled = true;
     };
-    this.body.append(h('p', { class: 'pz-small' }, 'Place the subjects, earliest arrival first. Click a placed card to take it back.'), slots, pool, h('div', { class: 'pz-row' }, resetBtn, submitBtn));
+    this.body.append(h('p', { class: 'pz-small' }, instruction), slots, pool, h('div', { class: 'pz-row' }, resetBtn, submitBtn));
     draw();
   }
 

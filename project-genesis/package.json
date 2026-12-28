@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "vite preview",
-    "test": "node tests/sim.mjs && node tests/phase2.mjs && node tests/phase3.mjs"
+    "test": "node tests/sim.mjs && node tests/phase2.mjs && node tests/phase3.mjs && node tests/chapter3.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

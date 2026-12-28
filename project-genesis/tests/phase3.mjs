@@ -24,6 +24,8 @@ import { knownIds } from '../src/core/Game.js';
 import { PUZZLES, CH1_FULL, CHAPTER1_EASIER, CH2_PUZZLES } from '../src/data/puzzles.js';
 import { CH2_JOURNAL } from '../src/data/chapter2/journal.js';
 import { CH2_DIALOGUES } from '../src/data/chapter2/dialogue.js';
+import { CH3_DIALOGUES } from '../src/data/chapter3/dialogue.js';
+import { CH3_PUZZLES } from '../src/data/chapter3/puzzles.js';
 import { ITEMS } from '../src/data/items.js';
 import { JOURNAL, journalOfChapter } from '../src/data/journal.js';
 import { LEVEL, CHAPTERS, placeOf, sameRoom, chapterOf } from '../src/data/level.js';
@@ -48,7 +50,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
 
 // ---------------------------------------------------------------- 1. data integrity
 {
-  check('Chapter 1: Reception and Testing, then Chapter 2\'s three rooms (nothing else)', roomIds.join() === 'reception,testing,transfer,archive,wing');
+  check('Chapter 1: Reception and Testing, then Chapter 2\'s three rooms and Chapter 3\'s five (nothing else)', roomIds.join() === 'reception,testing,transfer,archive,wing,ward,dorm,theatre,control,tunnels');
   check('Reception leads to Testing; Testing leads out of Chapter 1', ROOMS.reception.next === 'testing' && ROOMS.testing.next === null && !!ROOMS.testing.corridor.exit);
   check('every room has an objective set with an inspection group',
     roomIds.every((id) => OBJECTIVE_SETS[id]?.id === id && OBJECTIVE_SETS[id].groups[0].completeFlag === `room.${id}.inspected`));
@@ -165,7 +167,7 @@ const allInter = Object.values(ROOMS).flatMap((r) => r.interactables.map((i) => 
     !/doing (badly|poorly)|failing|performance is (low|poor)/i.test(JSON.stringify([DIALOGUES, OBJECTIVE_SETS, PUZZLES, CHAPTERS])));
   const opt = Object.values(JOURNAL).filter((e) => e.optional).length;
   check('optional evidence exists in both chapters (kept for the endings of Chapter 5)', journalOfChapter('ch1').filter((e) => e.optional).length >= 4 && journalOfChapter('ch2').filter((e) => e.optional).length >= 4, `${opt} optional entries`);
-  check('known ids (save sanitiser) include rooms and variant effects', knownIds().rooms.size === 5 && knownIds().effects.has('maint-cabinet#v') === false && knownIds().effects.has('hidden-compartment#v'));
+  check('known ids (save sanitiser) include rooms and variant effects', knownIds().rooms.size === 10 && knownIds().effects.has('maint-cabinet#v') === false && knownIds().effects.has('hidden-compartment#v'));
 }
 
 // ---------------------------------------------------------------- helpers: a world with real managers
@@ -385,7 +387,7 @@ const solveRoom = (w, room, skip = []) => {
   check('used answers stay unavailable after save and load', (re.ended ? re.followUps : re.choices)[1]?.asked === true && w7.dialog.choose(1) === null);
 
   // Chapter 1 has no figure in the glass, so NOVA is never asked about one there
-  check('Chapter 1 conversations have no question about a figure in the glass', !Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id]).some((d) => Object.values(d.nodes).some((n) => (n.choices ?? []).some((c) => /shadow|in the glass|shadow\./.test(c.text + JSON.stringify(c.when ?? {}))))));
+  check('Chapter 1 conversations have no question about a figure in the glass', !Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id] && !CH3_DIALOGUES[d.id]).some((d) => Object.values(d.nodes).some((n) => (n.choices ?? []).some((c) => /shadow|in the glass|shadow\./.test(c.text + JSON.stringify(c.when ?? {}))))));
   // The first talk in the Testing Room says nothing about files being irrelevant (that comes only on a later visit)
   {
     const wt = world();
@@ -531,10 +533,10 @@ const solveRoom = (w, room, skip = []) => {
   check('Subject 06 is still on the official records (the visitor log)', /SUBJECT 06/.test(JOURNAL['jr.visitor-log'].text));
   // Chapter 1: NOVA is kind. No punishment, and no cold, angry or evasive face anywhere in her conversations
   check('Chapter 1 has NOVA\'s punishments switched off', CHAPTERS[0].punishes === false && LEVEL.novaPunishes === false);
-  const ch1Dialogues = Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id]);
+  const ch1Dialogues = Object.values(DIALOGUES).filter((d) => !CH2_DIALOGUES[d.id] && !CH3_DIALOGUES[d.id]);
   const allNodes = ch1Dialogues.flatMap((d) => Object.values(d.nodes));
   check('no Chapter 1 conversation gives NOVA a cold, angry or lying face', allNodes.every((n) => !['angry', 'cold', 'lie'].includes(n.mood)));
-  check('NOVA never threatens (Chapters 1 and 2)', !/do not ask again|stay here with them|what happened next|do not make me|enough\./i.test(JSON.stringify(DIALOGUES)));
+  check('NOVA never threatens (Chapters 1 and 2)', !/do not ask again|stay here with them|what happened next|do not make me|enough\./i.test(JSON.stringify(Object.values(DIALOGUES).filter((d) => !CH3_DIALOGUES[d.id]))));
   check('each answer has a single reply (it can only be used once)', allNodes.every((n) => (n.choices ?? []).every((c) => typeof c.next === 'string')));
   check('reception is the gentle room, the others are not', ROOMS.reception.gentle === true && roomIds.filter((r) => r !== 'reception').every((r) => !ROOMS[r].gentle));
   check('Subject 04 is silent in Chapter 1 and whispers only a little in Chapter 2 (two lines per room)', !ROOMS.reception.whispers && !ROOMS.testing.whispers && ['transfer', 'archive', 'wing'].every((r) => ROOMS[r].whispers.length === 2));
@@ -545,7 +547,7 @@ const solveRoom = (w, room, skip = []) => {
   const gives = (it) => [...(it.effects ?? []), ...(it.variants ?? []).flatMap((v) => v.effects ?? [])].filter((e) => e.type === 'giveItem').map((e) => e.id);
   const placedIn = (i, ids) => ids.flatMap((id) => ROOMS[id].interactables).filter((it) => gives(it).includes(i.id)).length;
   const s04Items = Object.values(ITEMS).filter((i) => i.s04);
-  check('every one of Subject 04\'s eight things is placed exactly once, in the chapter its data names (all Chapter 2)', s04Items.length === 8 && s04Items.every((i) => i.s04 === 'ch2') && !ITEMS['item.chip-s04'] && !ITEMS['item.s04-map-b1'] &&
+  check('every one of Subject 04\'s twenty things is placed exactly once, in the chapter its data names (8 in Chapter 2, 12 in Chapter 3)', s04Items.length === 20 && s04Items.filter((i) => i.s04 === 'ch2').length === 8 && s04Items.filter((i) => i.s04 === 'ch3').length === 12 && !ITEMS['item.chip-s04'] && ITEMS['item.s04-map-b1'].s04 === 'ch3' &&
     s04Items.every((i) => placedIn(i, roomIds) === 1 && placedIn(i, CHAPTERS.find((c) => c.id === i.s04).rooms.flatMap((r) => r.areas)) === 1), s04Items.filter((i) => placedIn(i, roomIds) !== 1).map((i) => i.id).join());
   check('map piece B3, the pocket recorder and the sealed letter moved to Chapter 2', ['item.s04-map-b3', 'item.s04-recorder', 'item.s04-letter'].every((id) => ITEMS[id].s04 === 'ch2'));
   check('Subject 04\'s withdrawn file moved to the Records Archive', ROOMS.archive.interactables.some((i) => i.id === 'file-s04' && i.journal === 'jr.s04-file') && CH2_JOURNAL['jr.s04-file']?.optional);
@@ -702,8 +704,8 @@ const solveRoom = (w, room, skip = []) => {
   const stash = Object.values(ROOMS).flatMap((r) => r.interactables.filter((i) => /^s04-note-/.test(i.id)));
   const inCh = (r, ch) => chapterOf(r).id === ch;
   const coversIn = (ch) => Object.values(ROOMS).filter((r) => inCh(r.id, ch)).flatMap((r) => r.props.filter((p) => /^s04-cover-/.test(p.id)));
-  check('Chapter 1 has no hiding places, Chapter 2 eight, each its own', coversIn('ch1').length === 0 && coversIn('ch2').length === 8 && stash.length === 8 && new Set(stash.map((i) => i.id)).size === 8);
-  check('most are hidden in walls or behind furniture (at most one under a floor tile)', covers.filter((p) => p.pos[1] < 0.1).length <= 1);
+  check('Chapter 1 has no hiding places, Chapter 2 eight, Chapter 3 twelve, each its own', coversIn('ch1').length === 0 && coversIn('ch2').length === 8 && coversIn('ch3').length === 12 && stash.length === 20 && new Set(stash.map((i) => i.id)).size === 20 && new Set(covers.map((c) => c.id)).size === 20);
+  check('most are hidden in walls or behind furniture (at most one under a floor tile per chapter)', ['ch2', 'ch3'].every((ch) => coversIn(ch).filter((p) => p.pos[1] < 0.1).length <= 1));
   check('a hiding place opens and closes like a drawer (its cover is animated), and gives the item once', stash.every((i) => i.opens?.parts.length === 1 && /^s04-cover-/.test(i.opens.parts[0].prop) && i.opens.parts[0].slide && !i.effects.some((e) => e.type === 'slideProp' || e.type === 'disable') && i.effects.some((e) => e.type === 'giveItem')));
   check('opened again, it is empty', stash.every((i) => i.variants?.[0]?.requires?.[0] === i.setsFlag && /empty/i.test(i.variants[0].content.lines.join(' '))));
   check('the hiding places only open once the player chose to stay', stash.every((i) => /^stay\./.test(i.appearsWith) && i.hidden));
@@ -807,7 +809,7 @@ const solveRoom = (w, room, skip = []) => {
   check('each room has at least four mandatory puzzles', AREAS.every((a) => mand(a).length >= 4), AREAS.map((a) => mand(a).length).join('/'));
   // More complex than Chapter 1: longer sequences, more cards, a board with only two ways, more sources
   const seqLen = (P) => Math.max(...Object.values(P).filter((p) => p.type === 'sequence').map((p) => p.config.sequence.length));
-  const ch1Puzzles = Object.fromEntries(Object.entries(PUZZLES).filter(([id]) => !CH2_PUZZLES[id]));
+  const ch1Puzzles = Object.fromEntries(Object.entries(PUZZLES).filter(([id]) => !CH2_PUZZLES[id] && !CH3_PUZZLES[id]));
   check('Chapter 2 sequences are longer than Chapter 1\'s', seqLen(CH2_PUZZLES) > seqLen(ch1Puzzles));
   check('Chapter 2 orders have five cards', Object.values(CH2_PUZZLES).filter((p) => p.type === 'order').every((p) => p.config.cards.length === 5));
   const grid = CH2_PUZZLES['pz.ch2-grid'].config;
@@ -891,6 +893,57 @@ const solveRoom = (w, room, skip = []) => {
   check('a Chapter 2 save loads in its room, with its flags, journal and items', back.ok && back.progress.room === 'archive' && back.progress.flags['room.transfer.solved'] && back.progress.journal.includes('jr.ch2-transfer-filed') && back.progress.inventory.includes('item.s04-keycard-half'));
 }
 
+// ------------------------------------------------------------------ the jump
+{
+  const model = { root: { position: { copy() {} }, rotation: {} }, update() {} };
+  const still = { forward: 0, strafe: 0, run: false };
+  const w = new Walker({ model, colliders: [], spawn: { x: 0, z: 0 } });
+  w.update(1 / 60, { ...still, jump: true }, 0);
+  let top = 0;
+  let t = 0;
+  for (; t < 3 && (t === 0 || w.position.y > 0); t += 1 / 60) {
+    w.update(1 / 60, still, 0);
+    top = Math.max(top, w.position.y);
+  }
+  check('SPACE jumps about half a metre and comes back down', top > 0.45 && top < 0.6 && w.position.y === 0 && w.grounded, `top ${top.toFixed(2)} after ${t.toFixed(2)} s`);
+  check('the model knows when the player is in the air', model.airborne === false);
+  w.update(1 / 60, { ...still, jump: true }, 0);
+  w.update(1 / 60, { ...still, jump: true }, 0);
+  const vy = w.vy;
+  check('no second jump in the air', vy < Math.sqrt(2 * w.gravity * w.jumpHeight) - 0.1 && !w.grounded);
+  // A low obstacle (a bed, 0.5 m) still stops the player in the air: a jump never gets over or onto anything
+  const bed = { id: 'bed', enabled: true, box: new Box3().set({ x: 1, y: 0, z: -1 }, { x: 3, y: 0.5, z: 1 }) };
+  const j = new Walker({ model, colliders: [bed], spawn: { x: 0, z: 0 } });
+  let maxX = 0;
+  for (let i = 0; i < 120; i++) {
+    j.update(1 / 60, { forward: 0, strafe: 1, run: true, jump: i % 30 === 0 }, 0);
+    maxX = Math.max(maxX, j.position.x);
+  }
+  check('a jump does not clear a low obstacle', maxX < 1 - 0.38 + 0.01, `x ${maxX.toFixed(2)}`);
+  check('a teleport lands the player', (j.teleport(0, 0), j.grounded && model.airborne === false));
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const game = readFileSync(new URL('../src/core/Game.js', import.meta.url), 'utf8');
+  check('the controls line shows SPACE jump', html.includes('SPACE jump'));
+  check('no jump while a punishment holds the player, and SPACE presses no focused button', /axis\.jump = false/.test(game) && /e\.code !== 'Space' \|\| this\.mode !== 'playing'/.test(game));
+}
+
+// ------------------------------------------------------------------ Subject 04's box in the server rack
+{
+  const props = ROOMS.archive.props;
+  const cover = props.find((x) => x.id === 's04-cover-12');
+  const rack = props.find((x) => x.id === 'rack-0');
+  const inside = (c, r) => [0, 1, 2].every((k) => c.pos[k] - c.size[k] / 2 >= r.pos[k] - r.size[k] / 2 - 0.02 && c.pos[k] + c.size[k] / 2 <= r.pos[k] + r.size[k] / 2 + 0.02);
+  check('Subject 04\'s box is in a blade of the first server rack, not on the floor', inside(cover, rack) && cover.pos[1] > 1, JSON.stringify(cover.pos));
+  const leds = props.filter((x) => /^rack-0-leds/.test(x.id)).map((x) => x.pos[1]);
+  check('the blade sits between the rack\'s two rows of lights', cover.pos[1] < Math.max(...leds) && cover.pos[1] > Math.min(...leds));
+  const blades = props.filter((x) => /^rack-\d-blade-\d$/.test(x.id));
+  const lit = props.filter((x) => /^rack-\d-blade-\d-led$/.test(x.id));
+  check('it looks like the other blades: same size, but the only one without a light', blades.length === 5 && lit.length === 5 && blades.every((b) => b.size[0] === cover.size[0] && b.size[1] === cover.size[1] && b.color === cover.color));
+  const stash = ROOMS.archive.interactables.find((x) => x.id === 's04-note-12');
+  check('the blade slides out of the rack like a drawer', stash.opens.parts[0].prop === 's04-cover-12' && stash.opens.parts[0].slide.join() === '0,0,0.5' && /server blade/.test(stash.prompt));
+  check('the player stands in front of the rack to reach it', stash.pos[1] > rack.pos[2] + rack.size[2] / 2 + 0.38 && Math.abs(stash.pos[0] - cover.pos[0]) < 0.01);
+}
+
 // ------------------------------------------------------------------ the player's character
 {
   const m = new CharacterModel();
@@ -918,11 +971,13 @@ const solveRoom = (w, room, skip = []) => {
   check('unique shot ids', new Set(INTRO.map((x) => x.id)).size === INTRO.length);
   check('the living room comes first, then the facility', INTRO.slice(0, 3).every((x) => x.home) && INTRO.slice(3).every((x) => !x.home));
   check('the story is told in order: home, application, screening, letter, journey, arrival, pod, sleep, wake', INTRO.map((x) => x.id).join() === 'evening,advert,apply,screening,letter,journey,arrival,pod,sleep,gap,wake');
-  // Roughly 3.4 words a second at NOVA's rate, plus a pause at each full stop: every line ends inside its shot
-  const speech = (t) => t.split(/\s+/).length / 3.4 + (t.match(/[.?!]/g) ?? []).length * 0.25;
+  // Roughly 3.1 words a second at the storyteller's pace, plus a pause at each comma and full stop: every line ends inside its shot
+  const speech = (t) => t.split(/\s+/).length / 3.1 + (t.match(/[.?!,]/g) ?? []).length * 0.2;
   const late = INTRO.flatMap((x) => x.lines.map((l, i) => ({ x, l, end: l.at + speech(l.text), next: x.lines[i + 1]?.at ?? x.dur + 1.5 }))).filter((o) => o.end > o.next);
   check('each intro line has time to be said before the next one', !late.length, late.map((o) => o.x.id + ': ' + o.l.text).join(' | '));
-  check('the countdown is cold, the rest calm', INTRO.flatMap((x) => x.lines).filter((l) => l.tone).map((l) => l.tone + l.text.slice(0, 3)).join() === 'coldTen' && TONES.cold);
+  check('the advert has an announcer\'s voice, the countdown is cold, the rest is told at a storyteller\'s pace', INTRO.flatMap((x) => x.lines).filter((l) => l.tone).map((l) => l.tone).join() === 'advert,advert,advert,cold' && TONES.advert && TONES.cold);
+  check('the storyteller\'s pace is slower than NOVA in the game, at a natural pitch', TONES.narrate.rate < TONES.calm.rate && TONES.narrate.rate >= 1 && TONES.narrate.pitch === 1);
+  check('the intro speaks every line without its own tone as the storyteller', /line\.tone \?\? 'narrate'/.test(stage));
   check('NOVA still says nobody forced him, and that he is early', INTRO.some((x) => x.lines.some((l) => l.text.includes('Nobody forced you'))) && INTRO.at(-1).lines.at(-1).text === 'You are early.');
 }
 

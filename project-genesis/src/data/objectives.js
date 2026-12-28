@@ -12,6 +12,7 @@ const insp = (room) => ({ id: 'inspection', title: 'INSPECTION', completeFlag: `
 const auth = { id: 'authorization', title: 'CLEARANCE', completeFlag: null, event: null };
 
 import { CH2_OBJECTIVE_SETS } from './chapter2/objectives.js';
+import { CH3_OBJECTIVE_SETS } from './chapter3/objectives.js';
 
 export const OBJECTIVE_SETS = {
   // ------------------------------------------------------------------ Area 1
@@ -266,4 +267,5 @@ export const OBJECTIVE_SETS = {
 
   // ---------------- Chapter 2 (data/chapter2/)
   ...CH2_OBJECTIVE_SETS,
+  ...CH3_OBJECTIVE_SETS,
 };

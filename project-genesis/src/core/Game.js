@@ -35,6 +35,7 @@ import { NovaVoice } from '../audio/NovaVoice.js';
 import { FigureBehind } from '../world/GlassShadow.js';
 import { GRIP, ICE } from '../player/PlayerController.js';
 import { Punishments, PUNISHMENTS, secondsOf, unsteadiness } from '../narrative/Punishments.js';
+import { NovaMood } from '../narrative/NovaMood.js';
 
 /** What NOVA says when she catches the player looking for the woman in the glass. */
 const CAUGHT = [
@@ -121,6 +122,7 @@ export class Game {
     this._posTimer = 0;
     this._roll = 0; // camera tilt (a punishment)
     this._caught = 0; // times NOVA caught the player looking for the figure
+    this.mood = new NovaMood(this.state); // Chapter 3: NOVA's irritation and the linger remarks (words and face only)
     this._calm = 0; // seconds before NOVA starts watching where the player looks
     this._whispered = -1e9; // when Subject 04 last whispered (ms)
     this._whisperIndex = {};
@@ -298,6 +300,7 @@ export class Game {
     this.exit.setRoom(this.room);
     this.dialog.stern = !this._novaKind; // a cold face for unwanted answers, only where NOVA is no longer kind
     this.objectives.setSet(OBJECTIVE_SETS[this.state.currentRoom]);
+    this.mood.enter(this.room.data.id); // the linger timer starts again in every room
     this.roomProgress.check(this.state.currentRoom); // repairs a save made between the last solve and the flag
     this._checkLogicalRooms();
     this._syncWorld();
@@ -358,7 +361,7 @@ export class Game {
     if (found) this.state.setFlag('s04.found', true); // NOVA can tell, at the very end
     if (list.length && found === list.length && !this.state.getFlag(all)) {
       this.state.setFlag(all, true);
-      this.ui.hud.toast(`SUBJECT 04 \u2014 ${found} of ${found} found here. Kept for Chapter 2.`, 'good', 6000);
+      this.ui.hud.toast(`SUBJECT 04 \u2014 ${found} of ${found} found here. Kept for later.`, 'good', 6000);
     }
   }
 
@@ -398,7 +401,7 @@ export class Game {
     if (!this._novaLater || this.voice.speaking || this.mode !== 'playing' || this.transition) return;
     const line = this._novaLater;
     this._novaLater = null;
-    this._nova(line, 7500);
+    this._nova(line, 7500, { irritated: this._novaIrritated });
   }
 
   /** A waiting whisper, once NOVA is quiet and the player is back in control. Dropped if it has waited too long. */
@@ -644,6 +647,13 @@ export class Game {
     });
 
     // ESC when the pointer is not locked (when locked, the browser reports it via pointerlockchange)
+    // SPACE jumps while playing: it must not also press a button that still has the focus, or scroll the page
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Space' || this.mode !== 'playing') return;
+      e.preventDefault();
+      document.activeElement?.blur?.();
+    });
+
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Escape' || e.repeat) return;
       if (!this.ui.el.settings.classList.contains('hidden')) return this.ui.showSettings(false);
@@ -803,9 +813,9 @@ export class Game {
   }
 
   /** A short NOVA message: spoken, and shown as a small note. */
-  _nova(text, ms = 5500) {
-    this.ui.hud.toast(`NOVA: ${text}`, 'nova', ms);
-    this.voice.say(text);
+  _nova(text, ms = 5500, { irritated = false } = {}) {
+    this.ui.hud.toast(`NOVA: ${text}`, irritated ? 'nova irritated' : 'nova', ms);
+    this.voice.say(text, irritated ? 'cold' : 'calm');
   }
 
   /** NOVA reads the open panel aloud; the line being spoken is highlighted. */
@@ -820,12 +830,19 @@ export class Game {
     return chapterOf(this.room?.data.id ?? this.state.room);
   }
 
-  /** Chapter 1: NOVA is kind everywhere. Chapter 2: kind in the Transfer Corridor (`novaKind`), then evasive. */
+  /**
+   * Chapter 1: NOVA is kind everywhere. Chapter 2: kind in the Transfer Corridor (`novaKind`), then evasive.
+   * Chapter 3: irritated (not kind): as evasive, plus the remarks of narrative/NovaMood.js.
+   */
   get _novaKind() {
     return this._chapter.nova === 'kind' || !!this.room?.data.gentle || !!this.room?.data.novaKind;
   }
 
   /** NOVA punishes only where the chapter allows it: in neither Chapter 1 nor Chapter 2 (exploring is never punished). */
+  get _novaIrritated() {
+    return this._chapter.nova === 'irritated' && !this.room?.data.gentle;
+  }
+
   get _novaPunishes() {
     return !!this._chapter.punishes && !!LEVEL.novaPunishes && !this.room?.data.gentle;
   }
@@ -855,6 +872,10 @@ export class Game {
     const view = this.dialog.choose(index);
     if (view) {
       this._showDialogue(view);
+      if (view.topic === 'subjects' && this._novaIrritated) {
+        const remark = this.mood.asked04();
+        if (remark) this._novaLater = remark;
+      }
       if (view.reaction === 'unexpected' && !this._novaKind) {
         // Evasive NOVA: the answer she did not want gets a short glitch. Only a chapter that allows it punishes too
         this.sfx.glitch();
@@ -1566,6 +1587,7 @@ export class Game {
         axis.forward *= pace;
         axis.strafe *= pace;
         axis.run = false;
+        axis.jump = false;
       }
       this.player.update(dt, axis, this.cameraCtl.yaw);
       this.interaction.update(t, this.player.position);
@@ -1616,6 +1638,7 @@ export class Game {
     this.ui.hud.setPenalty(this.punish.active ? PUNISHMENTS[this.punish.active].label : null, this.punish.left, this.punish.active ? secondsOf(this.punish.active) : 1);
     this.room.update(dt);
     this._stepShadow(dt);
+    this._stepMood(dt);
     this.cameraCtl.update(dt, this.player.position);
     this._shake(t);
     // The exposure falls with the power, so glowing strips and screens go dark as well
@@ -1644,6 +1667,19 @@ export class Game {
     root.rotation.x = 0.045 * k * Math.sin(t * 59 + 2);
   }
 
+  /** Chapter 3: lingering once the corridor exit is open (30 / 60 / 90 s) makes NOVA remark on it, once each. */
+  _stepMood(dt) {
+    if (!this._novaIrritated || !this.room) return;
+    const id = this.room.data.id;
+    const line = this.mood.step(dt, {
+      roomId: id,
+      exitOpen: this.state.getFlag(`room.${id}.exitOpen`),
+      active: ['playing', 'panel', 'puzzle', 'inventory', 'journal'].includes(this.mode) && !this.transition,
+      canSpeak: this.mode === 'playing' && !this.voice.speaking && !this.transition && !this.leaveOffer,
+    });
+    if (line) this._nova(line, 6000, { irritated: true });
+  }
+
   /** The figure behind the glass. The first clear look at it is what lets the player ask NOVA about it. */
   _stepShadow(dt) {
     const shadow = this.room.shadow;
@@ -1658,6 +1694,9 @@ export class Game {
       if (shadow.watch(dt, this.camera.position, this.cameraCtl.yaw, shadow.isNear(this.player.position))) {
         if (this._novaKind) {
           this._nova(NOTICED_KIND[this._caught++ % NOTICED_KIND.length]); // she notices, and only worries
+          this._calm = CALM;
+        } else if (this._novaIrritated && !this._novaPunishes) {
+          this._nova(this.mood.stared(), 5500, { irritated: true }); // she notices, and is irritated
           this._calm = CALM;
         } else if (!this._novaPunishes) {
           this._nova(NOTICED_EVASIVE[this._caught++ % NOTICED_EVASIVE.length]); // she notices, denies, moves the player on

@@ -338,6 +338,19 @@ check('the intro leaves the pod closed and the lights on', await page.evaluate((
   check('after the intro, looking ahead at the glass is not punished', r.quiet, JSON.stringify(r));
 }
 
+{
+  // SPACE jumps (a real key press), and the player lands again
+  await page.keyboard.press('Space');
+  let top = 0;
+  for (let i = 0; i < 8; i++) {
+    await sim(0.05);
+    top = Math.max(top, await page.evaluate(() => window.__GENESIS__.player.position.y));
+  }
+  await sim(1);
+  const after = await dbg();
+  check('SPACE jumps, and the player lands again', top > 0.25 && after.player.y < 0.01 && after.mode === 'playing', `top ${top.toFixed(2)}`);
+}
+
 // --- pause and resume, also after a visit to the settings
 for (const viaSettings of [false, true]) {
   await page.waitForTimeout(400);
@@ -704,12 +717,19 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   check('Chapter 2 starts in the Transfer Corridor, playing, with full lives', c.mode === 'playing' && c.room === 'transfer' && c.chapter === 'ch2' && c.lives === 5 && c.player.z > 4, `room=${c.room} mode=${c.mode} lives=${c.lives}`);
   check('the HUD names the room: ROOM 1/3 \u00B7 TRANSFER CORRIDOR', label === 'ROOM 1/3 \u00B7 TRANSFER CORRIDOR', label);
   check('the chapter banner is shown', /CHAPTER 2/.test(await text('#banner')));
-  check('no message from the end of Chapter 1 is left on screen', !/Kept for Chapter 2|Walk out through/.test(await text('#toasts')) && /Your evaluation continues/.test(await text('#toasts')));
+  check('no message from the end of Chapter 1 is left on screen', !/Kept for later|Walk out through/.test(await text('#toasts')) && /Your evaluation continues/.test(await text('#toasts')));
   check('the inventory and journal of Chapter 1 are kept', before.inventory.every((i) => c.inventory.includes(i)) && before.journal.every((j) => c.journal.includes(j)) && c.journal.includes('jr.visitor-log') && !c.inventory.some((i) => /s04/.test(i)));
   check('the chapter checkpoint is saved on arrival', c.flags['room.ch2.r1.entered'] === true && c.flags['chapter.ch2.started'] === true && (await page.evaluate(() => window.__GENESIS__.save.checkpoint?.room)) === 'transfer');
   await shot('16-ch2-transfer');
   const tSigns = await page.evaluate(() => window.__GENESIS__.room.signs.map((x) => x.text));
   check('the Transfer Corridor numbers its sealed rooms and signs the way in', ['ROOM W1 \u00B7 SEALED', 'ROOM W3 \u00B7 SEALED', 'ROOM W2 \u00B7 READY', 'ROOM W4 \u00B7 READY', 'ENTRANCE \u00B7 FROM THE ARRIVAL WING', 'GATE B \u00B7 RECORDS ARCHIVE'].every((t) => tSigns.includes(t)), tSigns.join(' | '));
+  const fig = await page.evaluate(() => {
+    let im = null;
+    window.__GENESIS__.scene.traverse((o) => { const c = o.material?.map?.image; if (c?.width === 256 && c.height === 384) im = c; });
+    const px = (x, y) => [...im.getContext('2d').getImageData(x, y, 1, 1).data];
+    return { collar: px(128, 111), face: px(128, 64), chest: px(110, 160) };
+  });
+  check('the figure in the glass is drawn like the player: a dark head with no lit visor, a lit collar, a dark jumpsuit', fig.collar[2] > 120 && fig.collar[2] > fig.collar[0] + 50 && fig.face[2] < 60 && fig.chest[2] < 60 && fig.chest[3] > 200, JSON.stringify(fig));
   check('the entrance behind the player is a closed double door', await page.evaluate(() => ['entry-leaf-l', 'entry-leaf-r', 'entry-lintel', 'entry-lock'].every((id) => window.__GENESIS__.room.props.get(id)?.visible)));
   // A reload and Continue bring the player back into Chapter 2 (not to the Chapter 1 ending)
   await page.evaluate(() => window.__GENESIS__.save.flush());
@@ -817,6 +837,8 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   await look('photo-wall');
   await look('personnel-drawers');
   await look('server-racks');
+  const blade = await page.evaluate(() => { const r = window.__GENESIS__.room; const b = r.props.get('s04-cover-12'); const rack = r.props.get('rack-0'); return { y: b.position.y, inRack: Math.abs(b.position.z - rack.position.z) < 0.4, lit: ['rack-0-blade-0-led', 'rack-0-blade-1-led'].every((id) => r.props.get(id)?.visible) }; });
+  check('Subject 04\'s box is hidden in a dark blade of the first server rack, among lit ones', blade.y > 1 && blade.inRack && blade.lit, JSON.stringify(blade));
   c = await dbg();
   check('Room 2 inspection unlocks the archive door', c.flags['room.archive.inspected'] === true);
   await look('memo-template');
@@ -917,7 +939,7 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   c = await dbg();
   const end = await text('#ending');
   check('the chapter-complete screen appears', c.mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 2 COMPLETE' && (await text('#ending-title')) === 'THE FORGOTTEN SUBJECT');
-  check('it leads on to Chapter 3, with no button to a chapter that is not built yet', /CHAPTER 3/.test(end) && !(await visible('#ending-next')));
+  check('it leads on to Chapter 3, with a button into it (Chapter 3 is built)', /CHAPTER 3/.test(end) && (await visible('#ending-next')) && /CONTINUE \u2014 CHAPTER 3/.test(await text('#ending-next')), await text('#ending-next'));
   check('chapter completion is saved', c.flags['chapter.ch2.done'] === true && c.flags['room.ch2.r3.done'] === true);
   check('the screen counts the restricted file and what Subject 04 left in this chapter', /Restricted files opened\s*1/.test(end) && /Left by Subject 04 in this chapter\s*2 \/ 8/.test(end), end.match(/Left by[^\n]*/)?.[0] ?? '');
   await page.waitForTimeout(500);
@@ -929,11 +951,20 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
   await page.click('#menu-continue');
   await page.waitForTimeout(400);
   check('Continue after Chapter 2 shows its completion screen again', (await dbg()).mode === 'ending' && (await text('#ending-tag')) === 'CHAPTER 2 COMPLETE');
+  // CONTINUE \u2014 CHAPTER 3: the same save goes on, in the Recovery Ward
+  const inv0 = (await dbg()).inventory;
+  await page.click('#ending-next');
+  await sim(1.5);
+  c = await dbg();
+  check('CONTINUE leads into Chapter 3: the Recovery Ward, playing, full lives', c.room === 'ward' && c.mode === 'playing' && c.lives === 5 && c.flags['chapter.ch3.started'] === true && c.flags['room.ch3.r1.entered'] === true, `room=${c.room} mode=${c.mode}`);
+  check('the HUD names Chapter 3\'s first room', (await text('#room-name')) === 'ROOM 1/5 \u00B7 RECOVERY WARD', await text('#room-name'));
+  check('what Subject 04 left in Chapter 2 and the journal come along', inv0.every((i) => c.inventory.includes(i)) && c.journal.includes('jr.ch2-scan'), `items ${inv0.length} -> ${c.inventory.length}`);
+  await shot('20-ch3-ward');
 }
 
 // =================================================================== corrupt save
 {
-  await page.click('#ending-menu');
+  if (await visible('#ending-menu')) await page.click('#ending-menu');
   await page.evaluate(() => {
     window.__GENESIS__.save.enabled = false;
     localStorage.setItem('genesis.save', '{"version":1,"progress":{"room":"exit","flags":');
@@ -946,5 +977,5 @@ check('a genuinely new game resets the Genesis coins to 3', s.coins === 3 && (aw
 
 check('no console or page errors during the run', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
-console.log(failures ? `\n${failures} browser check(s) FAILED.` : '\nAll browser tests passed (Chapter 1: the Arrival Wing, two runs; Chapter 2: three rooms to the end).');
+console.log(failures ? `\n${failures} browser check(s) FAILED.` : '\nAll browser tests passed (Chapter 1: the Arrival Wing, two runs; Chapter 2: three rooms to the end; into Chapter 3).');
 process.exit(failures ? 1 : 0);

@@ -17,8 +17,9 @@
  *               Chapter 2 (THE FORGOTTEN SUBJECT, easy rising to a little medium: data/chapter2/puzzles.js).
  */
 import { CH2_PUZZLES } from './chapter2/puzzles.js';
+import { CH3_PUZZLES } from './chapter3/puzzles.js';
 
-export { CH2_PUZZLES };
+export { CH2_PUZZLES, CH3_PUZZLES };
 export const CH1_FULL = {
   'pz.pod-sequence': {
     id: 'pz.pod-sequence',
@@ -323,4 +324,4 @@ function easier(base, changes) {
   }
   return out;
 }
-export const PUZZLES = { ...easier(CH1_FULL, CHAPTER1_EASIER), ...CH2_PUZZLES };
+export const PUZZLES = { ...easier(CH1_FULL, CHAPTER1_EASIER), ...CH2_PUZZLES, ...CH3_PUZZLES };

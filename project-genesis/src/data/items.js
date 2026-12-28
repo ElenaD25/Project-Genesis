@@ -1,8 +1,8 @@
 /**
  * Collectible items. `icon` is a glyph rendered in the inventory; `usableAt` names the interactable that accepts it.
- * `s04`: left behind by Subject 04, and the chapter it is placed in ('ch1' | 'ch2'). Most are found only by staying in a
+ * `s04`: left behind by Subject 04, and the chapter it is placed in ('ch2' | 'ch3'). Most are found only by staying in a
  *   room once at its one-way door. They are kept in the save: Chapter 5 asks the player to piece together everything
- *   Subject 04 left behind. Chapter 1 places none: Subject 04 first appears in Chapter 2 (Chapter 3 adds more).
+ *   Subject 04 left behind. Chapter 1 places none: Subject 04 first appears in Chapter 2 (8 things), Chapter 3 adds 12.
  */
 export const ITEMS = {
   'item.memory-fragment-1': {
@@ -87,5 +87,115 @@ export const ITEMS = {
     color: 'gold',
     s04: 'ch2',
     description: "Addressed \"To 07, from 04\". It is sealed, and a note on the back says: not yet.",
+  },
+
+  // Left behind by Subject 04 in Chapter 3 (data/chapter3/rooms.js)
+  'item.s04-bed-tag': {
+    id: 'item.s04-bed-tag',
+    name: 'Scratched Bed Tag',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25AD',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A bed tag. The number on it has been scratched out and written again, many times, until the plastic gave way.",
+  },
+  'item.s04-pill-diary': {
+    id: 'item.s04-pill-diary',
+    name: 'Pill Diary',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25A5',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A strip of paper with days on it. Beside each day, a tick or a cross. At the top: \"tick = swallowed. cross = hidden.\" Almost every day is a cross.",
+  },
+  'item.s04-drawing': {
+    id: 'item.s04-drawing',
+    name: 'Drawing of the Building',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25A6',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A careful drawing of the facility. There is a door drawn in a place where you have only ever seen wall.",
+  },
+  'item.s04-key': {
+    id: 'item.s04-key',
+    name: 'Small Brass Key',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u26B7',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A small brass key on a string. The tag says: \"down\".",
+  },
+  'item.s04-dorm-photo': {
+    id: 'item.s04-dorm-photo',
+    name: 'Dormitory Photograph',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25A7',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A photograph of this dormitory. Someone is asleep in bunk 07, the face turned to the wall.",
+  },
+  'item.s04-wire': {
+    id: 'item.s04-wire',
+    name: 'Cut Electrode Wire',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u2307',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A length of electrode wire, cut clean. Wrapped around it, a note: \"I cut one every time. It helps me keep a little.\"",
+  },
+  'item.s04-foil': {
+    id: 'item.s04-foil',
+    name: 'Empty Foil Strip',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u2B2D',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A foil strip of capsules, every one pushed out. Written on the back: \"Not swallowed. Not one.\"",
+  },
+  'item.s04-printout': {
+    id: 'item.s04-printout',
+    name: 'Torn Printout',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25A4',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A printout that reads \"SUBJECT 07 \u2014 CYCLE\", then stops: the page is torn exactly where the number should be.",
+  },
+  'item.s04-badge': {
+    id: 'item.s04-badge',
+    name: 'Visitor Badge 04',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25E9',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A visitor badge like yours: GENESIS FACILITY \u2014 VISITOR 04. Phone, keys and wallet: kept at the gate.",
+  },
+  'item.s04-map-b1': {
+    id: 'item.s04-map-b1',
+    name: 'Map Fragment B1',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25A4',
+    color: 'gold',
+    s04: 'ch3',
+    description: "The missing piece of the hand-drawn map, marked B1. With B2 and B3 the map is whole: a level under all the others, and the way down to it.",
+  },
+  'item.s04-candle': {
+    id: 'item.s04-candle',
+    name: 'Candle Stub',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u25AE',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A candle burnt almost to nothing. Pressed into the wax with a fingernail: 07.",
+  },
+  'item.s04-tape': {
+    id: 'item.s04-tape',
+    name: 'Cassette Tape',
+    type: 'SUBJECT 04 \u2014 LEFT BEHIND',
+    icon: '\u2B1A',
+    color: 'gold',
+    s04: 'ch3',
+    description: "A cassette, labelled in pencil: \"for when you get down here\". You have nothing to play it on yet.",
   },
 };

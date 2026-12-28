@@ -26,11 +26,12 @@ npm run preview    # serve dist/ on http://localhost:4173
 ## Tests
 
 ```bash
-npm test                                   # headless logic tests (movement, collision, camera, interaction)
+npm test                                   # headless logic tests (sim, phase2, phase3, chapter3)
 
 # Browser tests (needs Playwright + Chromium installed):
 npm run build && npx vite preview --port 4173 &
-node tests/e2e.mjs http://localhost:4173/ ./screenshots   # Phase 3 playthrough
+node tests/e2e.mjs http://localhost:4173/ ./screenshots       # Chapters 1 and 2, into Chapter 3
+node tests/e2e-ch3.mjs http://localhost:4173/ ./screenshots   # Chapter 3, from a save at its start
 ```
 
 ## Gameplay in Phase 1
@@ -80,7 +81,7 @@ Implemented and tested (`npm test`: 60 Phase 1 + Phase 2 logic checks; `node tes
 - Save system (LocalStorage, versioned, validated, corrupt saves set aside), autosave, Continue after refresh, separate settings record.
 - Menus: Main menu (Continue/New Game/Settings/Credits), pause, game over, level complete.
 
-Controls: WASD, Shift, E interact/close, F begin puzzle from a panel, I inventory, J journal, H hint, M mute, ESC pause.
+Controls: WASD, Shift run, Space jump, E interact/close, F begin puzzle from a panel, I inventory, J journal, H hint, M mute, ESC pause.
 
 Known limitations / assumptions:
 - One room: retry returns to level start (per-room checkpoints arrive in Phase 3). The four puzzles are redistributed across rooms then.
@@ -107,7 +108,7 @@ several areas (the room definitions in `rooms.js`).
 |---|---|---|---|
 | 1 The Arrival | Arrival Wing (Reception + Testing Room) | very easy | built |
 | 2 The Forgotten Subject | Transfer Corridor, Records Archive, Observation Wing | easy, rising to a little medium | built |
-| 3 The Hidden Truth | 5 planned | medium | not built |
+| 3 The Hidden Truth | Recovery Ward, Dormitory, Reset Theatre, Cycle Control, Service Tunnels | medium | built |
 | 4 The Truth Behind Genesis | 7 planned | medium to hard | not built |
 | 5 The Final Protocol | 1 planned | hard | not built |
 
@@ -149,9 +150,18 @@ ROOM W1 and W3 · SEALED on the left, ROOM W2 and W4 · READY on the right, as t
 limbs with knees and elbows that bend when he walks, hands, shoes, and a face (eyes, brows, nose, mouth, ears, short
 hair). Standing still he breathes and turns his head a little.
 
+**Jump** (SPACE, `PlayerController`, `input.jump`): about half a metre, knees drawn up in the air. A jump only goes up and
+comes down: walls and furniture still stop the player in the air (collisions use the floor height, not the feet), so it
+never reaches a place walking cannot, and puzzles cannot be skipped. No jump while a punishment holds the player; SPACE
+never presses a button that still has the focus.
+
 **NOVA's voice** is a little faster (rate 1.3) at a natural pitch, and prefers the most natural voice on the device
 (Edge's "Natural" voices, then Google's, then the macOS voices); the older robotic desktop voices come last. The first talk
 in the Testing Room no longer says a file is "not relevant" (that line comes only on a later visit).
+In the intro she tells the story at a storyteller's pace (tone `narrate`: rate 1.15, pitch 1.0); the television advert
+has a brighter announcer's tone (`advert`), the countdown stays `cold`. How natural she sounds depends on the voices
+on the device: Windows itself only has the older David, Mark and Zira voices. Edge adds Microsoft's "Natural" online
+voices (Aria, Jenny...) and Chrome adds Google's; the game picks those first, and Settings lets the player choose.
 
 **Journal:** picking an entry low in the list keeps the list where it was scrolled to.
 
@@ -201,14 +211,62 @@ Flags: `room.ch2.r1..r3.entered/solved/done`, `stay.ch2.r1..r3`, `chapter.ch2.st
   closes (journal `nova` field). No punishments in Chapter 2.
 - **Subject 04** first appears here, only a few times: the figure comes back only every 20-40 s (14-28 s in the wing,
   `shadow.absence`), shows more clearly in the wing (`shadow.faded`), and stands where nobody can be (sealed rooms, the
-  locked server cage, the booth, the empty cells). Two whispers per room; Chapter 3 will add more. nothing says who Subject 04 is or where they are now. No record releases them.
+  locked server cage, the booth, the empty cells). Two whispers per room (three in Chapter 3). nothing says who Subject 04 is or where they are now. No record releases them.
 - **Difficulty**: easy, rising to a little medium. Transfer Corridor: method notes for every puzzle, a 4-symbol gate
   sequence shown slowly. Records Archive: notes on the search and the tape, the cycle audit with 3 options. Observation
   Wing: a 6-symbol recording at medium speed, no notes. Most puzzles still need two or more sources.
 - Subject 04 left eight things here: map piece B2 and **half a keycard** in the Transfer Corridor (the keycard opens the
-  hatch in the Observation Wing), the photograph, letter and capsules in the Archive, and the wristband, map piece B3 and
-  the recorder in the Wing. Map piece B1 is missing for now.
+  hatch in the Observation Wing), the photograph, letter and capsules in the Archive (the capsules in the one dark blade of the first server rack, among
+  blades with their lights on; it slides out like a drawer), and the wristband, map piece B3 and
+  the recorder in the Wing. Map piece B1 is missing here: it is hidden in Chapter 3's Service Tunnels.
   The Records Archive also has Subject 04's personnel file (WITHDRAWN), optional evidence in its own drawer.
+
+## Chapter 3 - THE HIDDEN TRUTH (five logical rooms)
+
+Theme: the hidden truth. The CHAPTER 2 COMPLETE screen now has **CONTINUE — CHAPTER 3** (same save, full lives, the
+Recovery Ward). Data: `src/data/chapter3/` (rooms, puzzles, objectives, journal, dialogue), merged into the same tables
+as Chapter 2. One area per room, one-way doors with "stay and keep looking". HUD: "ROOM 1/5 · RECOVERY WARD".
+Flags: `room.ch3.r1..r5.entered/solved/done`, `stay.ch3.r1..r5`, `chapter.ch3.started`, `chapter.ch3.done`.
+Medium difficulty: three required puzzles per room, each needing two or three sources, often with a twist (a crossed-out
+line, a label printed backwards, a rule with an exception); sequences of 6 and 7 symbols, quicker. Five hints each.
+
+1. **Recovery Ward** (`ward`): beds 01-07, and where bed 04 stood only an outline on the floor. Inspection: nurse
+   terminal, charts of beds 01-03, the chart of bed 07, ward board, medicine cabinet, vitals monitor. Puzzles: the wake
+   register (times in two formats, sorted), the medicine cabinet (bed 07's chart through the board's marks, minding the
+   crossed-out line), the vitals trace (6 symbols).
+2. **Dormitory** (`dorm`): bunks 01-08, lockers 01-08 (04 and 07 IN USE), the warden's desk. Inspection: rules,
+   logbook, locker nameplates, tally marks under bunk 07, a floor vent. Puzzles: locker 07 (marks + bunk: 1707),
+   the reading lamps (three sources and one exception), the vent grid (dots, two ways to finish).
+3. **Reset Theatre** (`theatre`): the reset chair, its console, the protocol poster, a capsule dispenser, the headset
+   trolley, the session terminal. Puzzles: the reset protocol (poster with gaps + the console log), the headset
+   (the poster's pattern minus two rows), the session reel (its label printed backwards).
+4. **Cycle Control** (`control`): eight dark subject feeds (S04: no record), the cycle board, Subject 08's screen, the
+   printer, the override console. Puzzles: the feeds (WITHDRAWN subjects are still on site; the screens light up, all
+   but S04), Subject 08's preparation (dated slips; the start waits for Subject 07's outcome), the override (7 symbols).
+5. **Service Tunnels** (`tunnels`): Subject 04's camp behind the pipes, drawings, valves, pipe tags, the maintenance
+   map, the service lift. Puzzles: the valves (Subject 04's drawing, counted from the other side), the map (follow the
+   pipe tags), the lift (a three-digit day). Optional: a tin box that the small key from the dormitory opens.
+   Walking out to the lift shows CHAPTER 3 COMPLETE (next: Chapter 4, not built yet).
+
+- **NOVA is irritated** (`nova: 'irritated'` in `level.js`, `src/narrative/NovaMood.js`). Words and face only: it never
+  costs a life, a coin or anything else, and there are still no punishments. She is irritated when the player:
+  asks about Subject 04 again (from the second question in the chapter: "You have asked about Subject 04 before,
+  Subject 07." and two stronger lines), keeps staring at the glass ("Stop looking at the glass, Subject 07." and two
+  more), or lingers once a room's corridor exit is open (at 30, 60 and 90 s, once each per room: "The door is open,
+  Subject 07. Please proceed.", "You are finished here. There is no reason to stay.", "Your delay has been recorded,
+  Subject 07."). These notes are red-edged and spoken in her cold tone; in conversations her face turns cold, angry or
+  lying. The time only counts while the game runs (not paused), and a remark waits until she has finished speaking.
+  A hidden count is kept for later chapters and the endings.
+- **Subject 04, more than in Chapter 2:** twelve hidden things (2-3 per room, after staying): bed tag, pill diary,
+  drawing of the building, small brass key ("down"), dormitory photograph, cut electrode wire, empty foil strip, torn
+  printout, visitor badge 04, map fragment B1, candle stub, cassette tape. Three whispers per room, the figure every
+  15-30 s, and in every room a message scratched into a wall that can be read without staying (optional journal entries).
+  Nothing releases Subject 04 on record. Subject 07's own past stays vague: only hints, no sealed letter opened.
+- **Saves:** no new save version (still 5). The new rooms, puzzles, items and journal entries are new ids, which the
+  save sanitiser learns from the data. NOVA's irritation is kept in `narrative.choices` (`nova.irritation`,
+  `nova.asked04`, numbers, which saves already accept) and the linger remarks as flags (`nova.linger.<room>.<n>`), so
+  no migration is needed and older saves load unchanged.
+- The "found here" note after taking everything Subject 04 hid in a room now says "Kept for later." in every chapter.
 
 ## Phase 3 - THE ARRIVAL (history: four areas, two logical rooms)
 
@@ -262,7 +320,8 @@ never in the first 15 seconds after the player gets control).
 face stays calm or merely evasive there. Her other face shows from the Testing Room on.
 A new one replaces the old one. Lives and progress are never touched.
 Vertigo and seizures also disturb the steering and the view (`unsteadiness`).
-**The shadow** (`src/world/GlassShadow.js`): a figure shaped like the player's own avatar follows the player behind the glass, in short
+**The shadow** (`src/world/GlassShadow.js`): a figure drawn to the proportions of the player's own avatar (the same short
+hair, rounded shoulders, jumpsuit with its lit collar, cuffs and chest badge) follows the player behind the glass, in short
 irregular glimpses, and is gone when the player comes close. Every room has three or four glass panes on its walls
 (`wallGlass` in `rooms.js`, listed in `shadow.glass`); `GlassFigures` keeps the figure in one pane at a time and moves it to
 another pane near the player (one in view if possible) after each glimpse. It is Subject 04, and it is faint: a blurred
@@ -323,22 +382,25 @@ Subject 04's ids, v2 -> v3 adds the logical-room flags and keeps every item alre
 Continue restores room, position, narrative choices and, once finished, the ending screen.
 
 ### Tested
-Results after the latest changes (room numbers in the Transfer Corridor, entrance doors with signs, the new character; before them: the two-minute intro; before it: no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
+Results after the latest change: **Chapter 3** (five rooms, NOVA irritated, Subject 04's twelve things). Before it: the jump, the server blade, the figure drawn like Subject 07, the intro voice; before
+them: room numbers in the Transfer Corridor, entrance doors with signs, the new character; before them: the two-minute intro; before it: no Subject 04 in Chapter 1, signs, the walk-in booth, the voice):
 - `npm run build`: OK.
 - `node tests/sim.mjs`: all Phase 1 logic tests passed. `node tests/phase2.mjs`: all Phase 2 logic tests passed.
-- `node tests/phase3.mjs`: all 302 checks passed. New checks: the W1-W4 signs above their windows, the entrance doors and their signs, the character (pivots, face, knees and elbows, height 1.85 m, knees bend when walking); the intro lasts about two minutes, its shots are in order, every card exists, every line has time to be said; no figure, whispers, hiding places or chip in Chapter 1;
+- `node tests/chapter3.mjs` (new): all 136 checks passed. Chapter data (five rooms in order, one-way doors, NOVA irritated, no punishments, the end screen); for every room: unique ids, everything highlighted exists, every object reachable (inside the room, not inside furniture, not too close to another), journal entries and conversations exist, three puzzles whose clues are all in that room, five hints each, every task can be completed by playing; no compass words; every puzzle's answer is valid and matches its clues, the vent grid has exactly two ways to finish; the maintenance map (every pipe tag is a step of the answer, start and end named WATER IN / DRAIN, a wrong order says how many sections are right, other order puzzles unchanged); a full play-through of the five rooms with the real managers (puzzles locked until their clues are found, doors open, rooms solved, no life lost); a Chapter 3 save with NOVA's irritation count loads back; Subject 04's twelve things each hidden once, three whispers per room, the figure every 15-30 s, the scratched messages readable without staying, no release record; NovaMood (the first question about Subject 04 is free, then the lines; the stare lines; linger remarks at 30/60/90 s only once the exit is open, not while paused, waiting while NOVA speaks, not repeated after a reload, one set per room; no lives or coins lost).
+- `node tests/phase3.mjs`: all 351 checks passed (updated for Chapter 3: ten rooms, twenty hiding places, eight Chapter 2 and twelve Chapter 3 items; the Chapter 1-only rules no longer read Chapter 3's conversations). New checks: the jump (height, landing, no double jump, a low obstacle still blocks, no jump under a punishment), Subject 04's blade inside the server rack among lit blades, the intro tones; the W1-W4 signs above their windows, the entrance doors and their signs, the character (pivots, face, knees and elbows, height 1.85 m, knees bend when walking); the intro lasts about two minutes, its shots are in order, every card exists, every line has time to be said; no figure, whispers, hiding places or chip in Chapter 1;
   two whispers and rare apparitions per Chapter 2 room; the eight Chapter 2 hiding places (keycard half in the Transfer
   Corridor) open and close like drawers and are empty afterwards; NOVA kind in the Transfer Corridor; the first Testing
   Room talk without the "not relevant" line; the signs (doors, cells, booth); the booth door collider, and a log reachable
   only inside the booth; the voice tones and voice choice; the v4 -> v5 save migration.
-- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 307 checks passed (new: the Transfer Corridor room numbers and entrance sign, the closed entrance door). Run 1 first plays the whole intro (all ten shots before the wake, the four cards, screenshots of the evening, the screening and the visitor pass), then Chapter 1: no figure or
+- `node tests/e2e-ch3.mjs` (new, headless Chrome, software WebGL): all 134 checks passed. It saves at the start of Chapter 3 and loads it with Continue, then plays the five rooms through the real UI: every inspection, all fifteen puzzles with real clicks, the scratched message before staying, "Where is bed 04?" (a cold face, no remark yet), 30 s after the ward's exit opened "The door is open, Subject 07. Please proceed." (red-edged, counted, no life lost), staying and taking Subject 04's things in the ward, dorm and tunnels ("Kept for later."), a reload in the Dormitory, staring at the glass ("Stop looking at the glass"), a second question about Subject 04 (an angry face, then "You have asked about Subject 04 before"), the feeds lighting up, the maintenance map screen (water-flow wording, WATER IN / DRAIN slots, no Chapter 1 text), the tin box opened with the dorm key, CHAPTER 3 COMPLETE (8 / 12 of Subject 04's things, no button to Chapter 4), and Continue showing it again. No console errors.
+- `node tests/e2e.mjs` (headless Chrome, software WebGL): all 313 checks passed (new: CHAPTER 2 COMPLETE has CONTINUE — CHAPTER 3, which leads into the Recovery Ward with the HUD "ROOM 1/5 · RECOVERY WARD" and the items kept; before that: a real SPACE press jumps and lands, the figure in the glass drawn like the player, the dark server blade; the Transfer Corridor room numbers and entrance sign, the closed entrance door). Run 1 first plays the whole intro (all ten shots before the wake, the four cards, screenshots of the evening, the screening and the visitor pass), then Chapter 1: no figure or
   whispers, door signs, the drawer and locker animations, a reload, then the plain "LEAVE THE ARRIVAL WING?" question
   (Not yet, asked again, Go) and CHAPTER 1 COMPLETE. Run 2: mandatory content only, a game over and Retry, then all of
   Chapter 2. It stays in the Transfer Corridor and takes map B2 and the keycard half; the hiding place slides open and
   closes, and is empty later. NOVA answers kindly there. The keycard opens the hatch. It walks into the booth with real
   key presses and reads the log at the desk. Picking the last journal entry keeps the list scrolled. CHAPTER 2 COMPLETE
   counts 2 / 8.
-- Not tested: a human playthrough; how the voice sounds (depends on the voices installed on the player's device); how
+- Not tested: a human playthrough (also of Chapter 3's difficulty); the glass stare in Chapter 3 is forced in the e2e test (the look itself is the same code as in Chapter 2); how the voice sounds (depends on the voices installed on the player's device); how
   the signs and animations look on a real GPU.
 
 ### Known limitations / assumptions

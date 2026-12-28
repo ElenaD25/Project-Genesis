@@ -27,12 +27,13 @@ export class Input {
   }
 
   get axis() {
-    if (!this.enabled) return { forward: 0, strafe: 0, run: false };
+    if (!this.enabled) return { forward: 0, strafe: 0, run: false, jump: false };
     const d = (a, b) => (this.isDown(a) || this.isDown(b) ? 1 : 0);
     return {
       forward: d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown'),
       strafe: d('KeyD', 'ArrowRight') - d('KeyA', 'ArrowLeft'),
       run: this.isDown('ShiftLeft') || this.isDown('ShiftRight'),
+      jump: this.wasPressed('Space'),
     };
   }
 

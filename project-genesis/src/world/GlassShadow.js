@@ -13,7 +13,7 @@ const TOO_CLOSE = 1.5; // walk right up to the glass and there is nobody there
 
 const textures = {};
 /**
- * A figure shaped like the player's own avatar (round head with a visor, square shoulders, arms at the sides),
+ * A figure shaped like the player's own avatar (the same head and short hair, rounded shoulders, jumpsuit, collar),
  * dark against a pale haze so it reads in a dark room. `soft`: blurred, for the figure in the glass (Subject 04), which
  * is only ever an indistinct presence; the figure that stands behind the player in the dark keeps the sharp version.
  */
@@ -36,27 +36,67 @@ function figureTexture(soft = false) {
   g.fillRect(-1, -1, 2, 2);
   g.restore();
   g.filter = 'blur(2px)';
+  // Drawn to the proportions of the player's avatar (player/CharacterModel.js) at 1 m = 182.9 px, feet at the bottom:
+  // the same short hair, rounded shoulders, jumpsuit narrowing to the belt, arms a little away from the body
   const dark = 'rgba(4, 3, 12, 0.96)';
+  const fade = g.createLinearGradient(0, 230, 0, 384); // the legs fade out, as if standing in mist
+  fade.addColorStop(0, dark);
+  fade.addColorStop(0.7, 'rgba(4, 3, 12, 0.85)');
+  fade.addColorStop(1, 'rgba(4, 3, 12, 0)');
+  const ellipse = (x, y, rx, ry) => {
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  const round = (x, y, w, h, r) => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    g.fill();
+  };
   g.fillStyle = dark;
-  g.beginPath();
-  g.arc(128, 62, 30, 0, Math.PI * 2); // head
+  ellipse(128, 73, 24, 29); // head
+  ellipse(128, 66, 25, 27); // the hair, a little fuller at the back and top
+  ellipse(105, 75, 4, 7); // ears
+  ellipse(151, 75, 4, 7);
+  round(117, 92, 22, 22, 6); // neck
+  g.beginPath(); // shoulders and chest, narrowing to the waist
+  g.moveTo(90, 124);
+  g.quadraticCurveTo(92, 112, 112, 111);
+  g.lineTo(144, 111);
+  g.quadraticCurveTo(164, 112, 166, 124);
+  g.lineTo(159, 196);
+  g.lineTo(97, 196);
+  g.closePath();
   g.fill();
-  g.fillRect(118, 88, 20, 14); // neck
-  g.fillRect(80, 100, 96, 112); // torso
-  const limbs = g.createLinearGradient(0, 200, 0, 384);
-  limbs.addColorStop(0, dark);
-  limbs.addColorStop(0.7, 'rgba(4, 3, 12, 0.85)');
-  limbs.addColorStop(1, 'rgba(4, 3, 12, 0)');
-  g.fillStyle = dark;
-  g.fillRect(56, 104, 22, 96); // arms
-  g.fillRect(178, 104, 22, 96);
-  g.fillStyle = limbs;
-  g.fillRect(86, 210, 36, 174); // legs, fading out
-  g.fillRect(134, 210, 36, 174);
+  round(98, 190, 60, 34, 8); // waist and belt
+  round(104, 212, 48, 34, 16); // hips
+  for (const side of [-1, 1]) {
+    // Upper arm, forearm and hand, hanging slightly out
+    g.save();
+    g.translate(128 + side * 49, 121);
+    g.rotate(-side * 0.06);
+    round(-11, -6, 22, 60, 11);
+    round(-10, 50, 20, 56, 10);
+    ellipse(0, 112, 8, 11);
+    g.restore();
+    ellipse(128 + side * 45, 125, 14, 12); // the round of the shoulder
+  }
+  g.fillStyle = fade;
+  for (const side of [-1, 1]) {
+    round(128 + side * 18 - 14, 226, 28, 80, 13); // thigh
+    round(128 + side * 18 - 12, 302, 24, 74, 11); // shin
+    round(128 + side * 18 - 13, 372, 26, 12, 6); // shoe
+  }
   g.filter = 'blur(1.5px)';
-  g.fillStyle = 'rgba(120, 230, 255, 0.55)'; // the visor and the accent stripe, faintly lit like the avatar's
-  g.fillRect(104, 60, 48, 7);
-  g.fillRect(80, 128, 96, 5);
+  g.fillStyle = 'rgba(120, 230, 255, 0.55)'; // the collar and the cuffs, faintly lit like the avatar's
+  g.beginPath();
+  g.ellipse(128, 111, 16, 4, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(64, 220, 18, 4); // the arms hang 0.06 rad out, so the cuffs sit a little wide
+  g.fillRect(174, 220, 18, 4);
+  g.strokeStyle = 'rgba(120, 230, 255, 0.45)'; // the badge on the chest, too dim to read
+  g.lineWidth = 2;
+  g.strokeRect(137, 144, 18, 12);
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
   textures[key] = texture;

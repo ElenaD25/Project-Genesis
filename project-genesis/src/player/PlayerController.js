@@ -17,7 +17,9 @@ export function lerpAngle(a, b, t) {
  * Kinematic third-person controller (no physics engine).
  *  - Camera-relative movement with smoothed velocity.
  *  - Circle-vs-AABB collision on the XZ plane, sub-stepped so running can't tunnel through walls.
- *  - Simple gravity with a pluggable floor-height query (flat floor for now).
+ *  - Simple gravity with a pluggable floor-height query (flat floor for now), and a jump (input.jump).
+ *    A jump only goes up and comes down: walls and furniture still stop the player in the air, so it never
+ *    reaches a place that walking cannot (nothing to climb onto, no way over a barrier).
  * DOM-free so it can be tested in Node.
  */
 export class PlayerController {
@@ -36,6 +38,7 @@ export class PlayerController {
     this.walkSpeed = 3.2;
     this.runSpeed = 6.0;
     this.gravity = 22;
+    this.jumpHeight = 0.55; // metres
     this.grip = GRIP; // how quickly the feet answer; low = ice
 
     this.facing = (spawn.yaw ?? 0) + Math.PI; // look into the room, away from the camera
@@ -49,6 +52,8 @@ export class PlayerController {
     this.position.set(x, this.getFloorHeight(x, z), z);
     this.velocity.set(0, 0, 0);
     this.vy = 0;
+    this.grounded = true;
+    this.model.airborne = false;
   }
 
   /** Place the avatar directly, without controls or collisions (cutscenes). `speed` only moves the legs. */
@@ -56,6 +61,8 @@ export class PlayerController {
     this.position.set(x, y, z);
     this.velocity.set(0, 0, 0);
     this.vy = 0;
+    this.grounded = true;
+    this.model.airborne = false;
     this.facing = facing;
     this.speed = speed;
     this._sync(dt, false);
@@ -93,8 +100,12 @@ export class PlayerController {
     }
     this.speed = dt > 0 ? Math.hypot(this.position.x - ox, this.position.z - oz) / dt : 0;
 
-    // Gravity / floor
+    // Jump, gravity, floor
     const floor = this.getFloorHeight(this.position.x, this.position.z);
+    if (input.jump && this.grounded) {
+      this.vy = Math.sqrt(2 * this.gravity * this.jumpHeight);
+      this.grounded = false;
+    }
     this.vy -= this.gravity * dt;
     this.position.y += this.vy * dt;
     if (this.position.y <= floor) {
@@ -104,6 +115,7 @@ export class PlayerController {
     } else {
       this.grounded = false;
     }
+    this.model.airborne = !this.grounded;
 
     // Face movement direction
     if (len > 0.1 && this.speed > 0.2) {
@@ -115,7 +127,7 @@ export class PlayerController {
 
   _resolve() {
     const r = this.radius;
-    const feet = this.position.y;
+    const feet = this.getFloorHeight(this.position.x, this.position.z); // the floor, not the feet: a jump clears nothing
     for (const c of this.colliders) {
       if (!c.enabled) continue;
       const b = c.box;

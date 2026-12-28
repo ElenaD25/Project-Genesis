@@ -2,7 +2,7 @@
  * NOVA's spoken voice, using the browser's built-in speech synthesis (no audio files).
  * If the browser has no speech support, every call is a no-op and the on-screen text still carries the game.
  *
- *  say(text)            a short announcement; waits its turn, and is dropped if it has become stale
+ *  say(text, tone)      a short announcement (tone 'cold' when NOVA is irritated); waits its turn, and is dropped if it has become stale
  *  converse(lines, ..)  a panel conversation; goes ahead of waiting announcements, cuts off a running one
  *  whisper(text)       Subject 04; only when NOVA is silent, and cut off the moment she speaks
  *  stop() / stopConversation() / stopWhisper()
@@ -14,6 +14,10 @@ export const TONES = {
   // A natural, warm pace: a little quicker than a person, at a natural pitch (a lowered pitch is what sounds robotic)
   calm: { rate: 1.3, pitch: 1.04 },
   cold: { rate: 1.22, pitch: 0.94 },
+  // The intro: NOVA telling a story, at the even pace of a person reading aloud (TTS sounds most mechanical when hurried)
+  narrate: { rate: 1.15, pitch: 1.0 },
+  // The voice of the television advertisement: brighter, like an announcer
+  advert: { rate: 1.12, pitch: 1.12 },
   // Subject 04, from the glass: slow, low and quiet, in another voice
   whisper: { rate: 0.82, pitch: 0.55 },
 };
@@ -92,12 +96,12 @@ export class NovaVoice {
     return (!!this.current && this.current.channel !== 'whisper') || this.queue.some((q) => q.channel !== 'whisper');
   }
 
-  say(text) {
+  say(text, tone = 'calm') {
     if (!this.active) return;
     this.stopWhisper(); // NOVA and Subject 04 are never heard at the same time
     const waiting = this.queue.filter((q) => q.channel === 'notice');
     if (waiting.length >= MAX_NOTICES) this.queue.splice(this.queue.indexOf(waiting[0]), 1);
-    this.queue.push({ channel: 'notice', text, tone: 'calm', expires: Date.now() + NOTICE_TTL });
+    this.queue.push({ channel: 'notice', text, tone, expires: Date.now() + NOTICE_TTL });
     this._next();
   }
 

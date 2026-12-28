@@ -1,7 +1,7 @@
 /**
  * Level-wide rules.
  *  novaPunishes: the master switch for NOVA's punishments (narrative/Punishments.js). A chapter can only punish when
- *                this is on AND the chapter's own `punishes` is on. Chapters 1 and 2 do not punish.
+ *                this is on AND the chapter's own `punishes` is on. Chapters 1 to 3 do not punish.
  */
 export const LEVEL = {
   id: 'genesis',
@@ -17,15 +17,18 @@ export const LEVEL = {
  *    of the new room is saved when the player first enters it.
  *  Flags: room.<roomId>.entered (first entry, checkpoint saved), room.<roomId>.solved (every area of it solved),
  *         room.<roomId>.done (left through its one-way door), stay.<roomId> (chose to stay once), chapter.<id>.done.
- * Chapters 1 and 2 are built. The others list the number of rooms planned and have no rooms yet.
+ * Chapters 1, 2 and 3 are built. The others list the number of rooms planned and have no rooms yet.
  *
  * Difficulty rises chapter by chapter (`difficulty`): 1 very easy (the player learns the atmosphere and the kinds of
  * puzzles), 2 easy rising to a little medium in its last room, 3 medium, 4 medium to hard, 5 hard.
  *
  * Per chapter:
- *  nova:      'kind' (Chapter 1: calm and friendly, her face never turns cold) or 'evasive' (Chapter 2: she avoids
- *             questions and grows subtly defensive; a cold or evasive face and a short glitch, but nothing more).
- *  punishes:  NOVA's punishments (narrative/Punishments.js). Off in Chapters 1 and 2: exploring is never punished.
+ *  nova:      'kind' (Chapter 1: calm and friendly, her face never turns cold), 'evasive' (Chapter 2: she avoids
+ *             questions and grows subtly defensive; a cold or evasive face and a short glitch, but nothing more) or
+ *             'irritated' (Chapter 3: as evasive, and openly irritated when asked about Subject 04 again, when the
+ *             player keeps looking at the glass, or lingers once a room's corridor exit is open; words and face only,
+ *             narrative/NovaMood.js).
+ *  punishes:  NOVA's punishments (narrative/Punishments.js). Off in Chapters 1 to 3: exploring is never punished.
  *  end:       the chapter-complete screen. Its CONTINUE button leads into the next chapter once that one is built.
  *  Chapter 5 will hold the endings: the good one for a player who pieced together everything Subject 04 left behind,
  *  the bad one for a player who followed NOVA all the way (details to come with Chapter 5).
@@ -75,10 +78,37 @@ export const CHAPTERS = [
         'Subject 04 was withdrawn on paper. The building still remembers them.',
         'Behind you, in the last window, the glass fogs for a moment, as if someone breathed on it from the other side.',
       ],
-      teaser: 'TO BE CONTINUED \u2014 CHAPTER 3: THE HIDDEN TRUTH',
+      teaser: 'NEXT \u2014 CHAPTER 3: THE HIDDEN TRUTH',
     },
   },
-  { id: 'ch3', number: 3, title: 'The Hidden Truth', planned: 5, difficulty: 'medium', rooms: [] },
+  {
+    id: 'ch3',
+    number: 3,
+    title: 'The Hidden Truth',
+    nova: 'irritated',
+    punishes: false,
+    difficulty: 'medium',
+    // Five rooms, one area each: every door between them is one way
+    rooms: [
+      { id: 'ch3.r1', name: 'RECOVERY WARD', areas: ['ward'] },
+      { id: 'ch3.r2', name: 'DORMITORY', areas: ['dorm'] },
+      { id: 'ch3.r3', name: 'RESET THEATRE', areas: ['theatre'] },
+      { id: 'ch3.r4', name: 'CYCLE CONTROL', areas: ['control'] },
+      { id: 'ch3.r5', name: 'SERVICE TUNNELS', areas: ['tunnels'] },
+    ],
+    start: 'ward',
+    end: {
+      tag: 'CHAPTER 3 COMPLETE',
+      title: 'THE HIDDEN TRUTH',
+      lines: [
+        'The service lift is old, and it goes down for a long time.',
+        'NOVA: You were not supposed to find the tunnels, Subject 07. That has been noted.',
+        'Every room had a bed, a locker, a screen with your number on it. None of them were new to you.',
+        'In the dark lift glass, for a moment, there are two reflections. Only one of them is yours.',
+      ],
+      teaser: 'NEXT \u2014 CHAPTER 4: THE TRUTH BEHIND GENESIS',
+    },
+  },
   { id: 'ch4', number: 4, title: 'The Truth Behind Genesis', planned: 7, difficulty: 'medium to hard', rooms: [] },
   { id: 'ch5', number: 5, title: 'The Final Protocol', planned: 1, difficulty: 'hard', rooms: [] },
 ];

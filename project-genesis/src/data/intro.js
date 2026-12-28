@@ -2,7 +2,7 @@
  * The opening, told by NOVA. About two minutes if it is not skipped. Each shot lasts `dur` seconds (longer if she is
  * still speaking) and is staged by the method of the same name in narrative/Intro.js.
  *  lines:  shown as subtitles and spoken, each at `at` seconds or as soon as the line before it is finished.
- *          `tone`: how NOVA says it (calm when not given).
+ *          `tone`: how NOVA says it (TONES in audio/NovaVoice.js; `narrate`, a storyteller's pace, when not given).
  *  home:   staged in the player's living room.   memory: the washed-out look of the past.
  *  light:  level of light, if not the usual one.   black: no picture.   card: which card of #intro is on screen.
  */
@@ -12,13 +12,13 @@ export const INTRO_CARDS = ['form', 'screening', 'letter', 'pass', 'elapsed'];
 export const INTRO = [
   {
     id: 'evening',
-    dur: 11.5,
+    dur: 13,
     home: true,
     light: 0.9,
     lines: [
       { at: 0.9, text: 'Before Genesis, you lived alone, on the ninth floor of a grey building.' },
-      { at: 5.4, text: 'The same work every day. The same quiet evenings.' },
-      { at: 9.4, text: 'You were waiting for something to change.' },
+      { at: 6.1, text: 'The same work every day. The same quiet evenings.' },
+      { at: 9.9, text: 'You were waiting for something to change.' },
     ],
   },
   {
@@ -27,14 +27,14 @@ export const INTRO = [
     home: true,
     light: 1.4,
     lines: [
-      { at: 0.9, text: 'What is your mind truly capable of?' }, // the voice of the advertisement, which is also hers
-      { at: 4.4, text: 'The Genesis Project. One day of cognitive evaluation.' },
-      { at: 8.6, text: 'Volunteers wanted. Generous compensation. Apply today.' },
+      { at: 0.9, text: 'What is your mind truly capable of?', tone: 'advert' }, // the voice of the advertisement, which is also hers
+      { at: 4.4, text: 'The Genesis Project. One day of cognitive evaluation.', tone: 'advert' },
+      { at: 8.6, text: 'Volunteers wanted. Generous compensation. Apply today.', tone: 'advert' },
     ],
   },
   {
     id: 'apply',
-    dur: 11.5,
+    dur: 12,
     home: true,
     light: 1.4,
     card: 'form',
@@ -56,7 +56,7 @@ export const INTRO = [
   },
   {
     id: 'letter',
-    dur: 9.5,
+    dur: 10.5,
     black: true,
     card: 'letter',
     lines: [
@@ -66,22 +66,22 @@ export const INTRO = [
   },
   {
     id: 'journey',
-    dur: 10,
+    dur: 11.5,
     black: true,
     card: 'pass',
     lines: [
-      { at: 1, text: 'You took the first train of the morning. You told no one where you were going.' },
+      { at: 1, text: 'You took the first train. You told no one where you were going.' },
       { at: 6.4, text: 'At the gate, they kept your phone, your keys and your wallet.' },
     ],
   },
   {
     id: 'arrival',
-    dur: 11.5,
+    dur: 13,
     memory: true,
     lines: [
       { at: 0.8, text: 'The building was clean, bright, and very quiet.' },
       { at: 4.8, text: 'We took your name, and we gave you a number.' },
-      { at: 8.8, text: 'That was the first time you heard my voice.' },
+      { at: 8.9, text: 'That was the first time you heard my voice.' },
     ],
   },
   {
@@ -89,14 +89,14 @@ export const INTRO = [
     dur: 13,
     memory: true,
     lines: [
-      { at: 0.8, text: 'I told you there was nothing to be afraid of. The pod was only for observation.' },
+      { at: 0.8, text: 'I told you there was nothing to fear. The pod was only for observation.' },
       { at: 6.6, text: 'You stepped inside. You did not hesitate.' },
       { at: 10.2, text: 'It would only take a moment.' },
     ],
   },
   {
     id: 'sleep',
-    dur: 9.5,
+    dur: 9,
     memory: true,
     lines: [
       { at: 0.6, text: 'Breathe slowly. Count backwards with me.' },
@@ -106,11 +106,11 @@ export const INTRO = [
   { id: 'gap', dur: 3, black: true, card: 'elapsed', lines: [] },
   {
     id: 'wake',
-    dur: 16.5,
+    dur: 15.5,
     lines: [
       { at: 1.6, text: 'Subject 07. You are awake.' },
       { at: 5.6, text: 'Do not stand up too quickly. Your legs will feel heavy for a moment.' },
-      { at: 10.6, text: 'You are early.' },
+      { at: 11, text: 'You are early.' },
     ],
   },
 ];

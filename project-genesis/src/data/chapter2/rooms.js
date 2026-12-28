@@ -38,7 +38,8 @@ const NOTES = {
   archive: [
     s04Stash(11, 'archive', wallSpot('south', 5.0, 0.4, 0.5, 0.4, 'side', 'Slide the loose skirting panel', 'Along the entrance wall, a skirting panel is loose. Behind it:'), 'item.s04-photo', 'Torn photograph', ['Two people in front of the facility. One face is scratched out.', 'The other looks like you.']),
     s04Stash(9, 'archive', { cover: [[-9.2, 0.025, 7.2], [0.6, 0.04, 0.6]], open: [0, 0.05, -0.62], mark: [-9.2, 0.05, 7.2], markSize: [0.14, 0.01, 0.06], at: [-8.6, 6.4], y: 0.8, prompt: 'Lift the loose floor tile', find: 'In the corner by the entrance, a floor tile rocks under your foot. You lift it. Underneath, wrapped in plastic:' }, 'item.s04-letter', 'Sealed letter', ['An envelope: "To 07, from 04." It is sealed.', 'Not yet, says a note on the back.']),
-    s04Stash(12, 'archive', { cover: [[6.8, 0.15, -3.75], [0.3, 0.3, 0.3]], open: [0.35, 0, -0.35], mark: [6.8, 0.31, -3.75], markSize: [0.1, 0.02, 0.1], at: [7.4, -4.4], y: 0.9, prompt: 'Reach behind the last server rack', find: 'Behind the last server rack, a small box is wedged against the cables. Inside:' }, 'item.s04-capsules', 'Unmarked capsules', ['Three blue capsules in a foil strip.', 'Written on the foil: "Do not take them. This is how they make you forget."']),
+    // One blade of the first server rack, between its two rows of lights, has no lights of its own: it slides out on its rails
+    s04Stash(12, 'archive', { cover: [[4.05, 1.25, -2.92], [0.85, 0.16, 0.66]], open: [0, 0, 0.5], mark: [4.36, 1.25, -2.585], markSize: [0.1, 0.05, 0.01], at: [4.05, -1.8], y: 1.7, prompt: 'Pull out the dark server blade', find: 'In the first server rack, one blade has no lights at all. It slides out on its rails. There are no circuits inside, only a small box taped to the bottom. Inside:' }, 'item.s04-capsules', 'Unmarked capsules', ['Three blue capsules in a foil strip.', 'Written on the foil: "Do not take them. This is how they make you forget."']),
   ],
   wing: [
     s04Stash(13, 'wing', wallSpot('north', -2.5, 0.5, 0.45, 0.45, 'out', 'Pull out the loose wall tile', 'Left of the monitoring screens, a wall tile is loose. Folded behind it:'), 'item.s04-wristband', 'Cut wristband', ['A patient wristband, cut open: SUBJECT 04 \u2014 CYCLE 3.']),
@@ -324,6 +325,11 @@ export const CH2_ROOMS = {
         solid(`rack-${i}`, [5, 1.1, z], [3.0, 2.2, 0.8], 0x15151f),
         glow(`rack-${i}-leds`, [5, 1.6, z + 0.41], [2.6, 0.06, 0.02], 0x34f5a1, 1.6),
         glow(`rack-${i}-leds-b`, [5, 0.9, z + 0.41], [2.6, 0.06, 0.02], 0x22d3ee, 1.2),
+        // A row of server blades, each with its light on (rack 0's first blade is Subject 04's hiding place: s04-cover-12)
+        ...[4.05, 4.95, 5.85].filter((x) => i || x !== 4.05).flatMap((x, n) => [
+          { id: `rack-${i}-blade-${n}`, pos: [x, 1.25, z + 0.405], size: [0.85, 0.16, 0.02], color: 0x2a2a44, emissive: 0x8888aa, emissiveIntensity: 0.08 },
+          glow(`rack-${i}-blade-${n}-led`, [x + 0.31, 1.25, z + 0.42], [0.1, 0.05, 0.01], 0x34f5a1, 1.6),
+        ]),
       ]),
       { ...glass('cage-glass', [5, 1.5, -5.4], [3.0, 2.6, 0.06]), shadowOffset: 0.6 },
       glow('cage-frame', [5, 2.85, -5.4], [3.1, 0.08, 0.1], 0x22d3ee, 1.0),

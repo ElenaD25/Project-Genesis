@@ -67,7 +67,7 @@ export class Intro {
     if (line && this.t >= line.at && (!this.talking || this.t > dur + OVERRUN)) {
       this.said++;
       this.ui.introLine(line.text);
-      this.voice.converse([line.text], { tone: line.tone ?? 'calm' });
+      this.voice.converse([line.text], { tone: line.tone ?? 'narrate' });
     }
     this[`_${id}`]?.(this.t, dt);
     const last = this.index === INTRO.length - 1;

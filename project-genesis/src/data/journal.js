@@ -4,6 +4,7 @@
  * data/chapter2/journal.js.
  */
 import { CH2_JOURNAL } from './chapter2/journal.js';
+import { CH3_JOURNAL } from './chapter3/journal.js';
 
 export const CATEGORIES = [
   { id: 'document', label: 'DOCUMENTS' },
@@ -124,10 +125,12 @@ export const JOURNAL = {
 
   // ---------------- Chapter 2 (data/chapter2/)
   ...CH2_JOURNAL,
+  ...CH3_JOURNAL,
 };
 
 /** The journal entries of one chapter (for its chapter-complete screen). */
 export const journalOfChapter = (chapterId) => {
-  const ch2 = Object.values(CH2_JOURNAL);
-  return chapterId === 'ch2' ? ch2 : chapterId === 'ch1' ? Object.values(JOURNAL).filter((e) => !CH2_JOURNAL[e.id]) : [];
+  if (chapterId === 'ch2') return Object.values(CH2_JOURNAL);
+  if (chapterId === 'ch3') return Object.values(CH3_JOURNAL);
+  return chapterId === 'ch1' ? Object.values(JOURNAL).filter((e) => !CH2_JOURNAL[e.id] && !CH3_JOURNAL[e.id]) : [];
 };

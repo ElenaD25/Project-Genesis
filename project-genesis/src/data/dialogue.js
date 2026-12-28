@@ -22,6 +22,7 @@
  * believe she is on their side. Her faces stay calm or pleased (Game._showDialogue).
  */
 import { CH2_DIALOGUES } from './chapter2/dialogue.js';
+import { CH3_DIALOGUES } from './chapter3/dialogue.js';
 
 // NOVA notices what the player has been reading (optional evidence), and stays kind about it (Chapter 1)
 const NOTICED_FILES = [
@@ -95,4 +96,5 @@ export const DIALOGUES = {
 
   // ---------------- Chapter 2 (data/chapter2/dialogue.js)
   ...CH2_DIALOGUES,
+  ...CH3_DIALOGUES,
 };
